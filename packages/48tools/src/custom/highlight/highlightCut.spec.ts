@@ -47,13 +47,13 @@ describe('joinNearby', (): void => {
   });
 
   test('隔得远（超过 JOIN_GAP）：中间还是剪掉', (): void => {
-    const lines: Array<CaptionLine> = [line(0, 5), line(5.2, 30, false), line(30.5, 34)];
+    const lines: Array<CaptionLine> = [line(0, 5), line(5.2, 22, false), line(22.5, 26)]; // 隔了 17.5 秒
 
-    expect(JOIN_GAP).toBe(20);
+    expect(JOIN_GAP).toBe(15);
     expect(joinNearby(lines)).toBe(lines); // 没有要改的，原样返回
     expect(buildSegments(joinNearby(lines), 40).segments).toHaveLength(2);
     // 刚好在界线上的连起来
-    expect(keeps(joinNearby([line(0, 5), line(5.2, 24, false), line(25, 28)]))).toBe('留留留');
+    expect(keeps(joinNearby([line(0, 5), line(5.2, 19, false), line(20, 23)]))).toBe('留留留');
   });
 
   test('一连几处都离得近：全部连成一段', (): void => {
@@ -75,7 +75,7 @@ describe('buildSegments', (): void => {
 
   test('两句之间没有话、只是空了十几秒：不剪，是一段；空得比 JOIN_GAP 久才剪', (): void => {
     expect(buildSegments([line(0, 5), line(18, 22)], 60).segments).toHaveLength(1);
-    expect(buildSegments([line(0, 5), line(30, 34)], 60).segments).toHaveLength(2);
+    expect(buildSegments([line(0, 5), line(22, 26)], 60).segments).toHaveLength(2);
   });
 
   test('以前的草稿（按 2 秒算）：中间空得久就剪掉；不要的句子不会被带进来', (): void => {

@@ -10,12 +10,12 @@ import type { CaptionLine, Segment } from './highlightTypes';
  * 都是纯计算，方便测试。
  */
 /**
- * 留下的两句之间隔多久以内不剪（用户 2026-11-29 定的：只差十几秒的连在一起，中间短暂的跳跃很影响观感，隔得远才剪）。
+ * 留下的两句之间隔多久以内不剪（用户 2026-11-29 定的：只差十几秒的连在一起，中间短暂的跳跃很影响观感，隔得远才剪；先试的 20 秒，当天改成 15 秒）。
  * 中间不管是沉默、笑声，还是模型说不要的话，都留着。
  * 2026-11-29 以前是 2 秒（OLD_GAP），而且不要的句子一律剪掉；那时写好的草稿没有记这个数，还按 2 秒算，
  * 这样做好的切片和它的草稿对得上（见 ./highlightDraft 的 draftSegments）。
  */
-export const JOIN_GAP: number = 20;
+export const JOIN_GAP: number = 15;
 export const OLD_GAP: number = 2;
 const PAD_BEFORE: number = 0.3;   // 每一段开头多留一点，免得第一个字被切掉
 const PAD_AFTER: number = 0.45;

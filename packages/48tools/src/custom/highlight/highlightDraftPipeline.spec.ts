@@ -125,7 +125,7 @@ function audioHash(file: string): string {
     const draft: ClipDraft = info.items[0].draft!;
     const covers: string = coverDir(outDir, draft.key);
 
-    expect(draft).toMatchObject({ title: '模型的标题一', frame: 1, points: ['亮点一', '亮点二'], gap: 20 }); // 留下的两句隔 20 秒以内不剪
+    expect(draft).toMatchObject({ title: '模型的标题一', frame: 1, points: ['亮点一', '亮点二'], gap: 15 }); // 留下的两句隔 15 秒以内不剪
     expect(draft.frames.length).toBeGreaterThan(2);
 
     for (const index of draft.frames.keys()) {

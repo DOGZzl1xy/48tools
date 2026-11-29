@@ -140,13 +140,13 @@ describe('时间', (): void => {
     expect(draftSegments({ lines: [], length: 70, whole: true })).toEqual({ segments: [{ from: 0, to: -1, start: 0, end: 70, out: 0 }], total: 70 });
   });
 
-  test('隔多久才剪记在草稿里：以前写的没有记，按那时的 2 秒算（做好的切片和草稿对得上）；现在写的记的是 20 秒', (): void => {
+  test('隔多久才剪记在草稿里：以前写的没有记，按那时的 2 秒算（做好的切片和草稿对得上）；现在写的记的是 15 秒', (): void => {
     const near: Array<CaptionLine> = [line(5), line(20)]; // 两句之间空了 12 秒
 
     expect(draftSegments({ lines: near, length: 120 }).segments).toHaveLength(2);
-    expect(draftSegments({ lines: near, length: 120, gap: 20 }).segments).toHaveLength(1);
+    expect(draftSegments({ lines: near, length: 120, gap: 15 }).segments).toHaveLength(1);
     expect(draftOf().gap).toBeUndefined();
-    expect(draftSegments(draftOf({ lines: near, gap: 20 })).segments).toHaveLength(1);
+    expect(draftSegments(draftOf({ lines: near, gap: 15 })).segments).toHaveLength(1);
   });
 
   test('成片里的时间换回这一段里的时间，和换过去的对得上', (): void => {
