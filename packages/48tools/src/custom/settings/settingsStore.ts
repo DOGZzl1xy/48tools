@@ -35,9 +35,9 @@ export interface CustomSettings {
   highlightAgyModel?: string;         // 录播切片：走 agy 时用的模型名（不填用 gemini-4-hydrogen-medium）
   highlightAutoScore?: number;        // 录播切片：选「自动」时，爆点分不低于它的才做（不设置用默认的 8.5）
   highlightCount?: number;            // 录播切片：上次选的数量（没选过或选了「自动」时不保存）
-  learnAuto?: boolean;                // 持续学习：隔几天让 Gemini 从切片的记录里更新一次背景文档（默认开，只有关掉时才保存成 false）
-  learnDays?: number;                 // 持续学习：隔几天学一次（不设置用 3 天）
-  gongyanAuto?: boolean;              // B 站公演自动录制并切片（SNH48 SII、NII、HII、X；默认开，只有关掉时才保存成 false）
+  gongyanAuto?: boolean;              // B 站公演自动录制并切片（默认开，只有关掉时才保存成 false）
+  gongyanTeams?: Array<string>;       // 公演：哪些队的场次必须切（SII、NII、HII、X 里挑；没选过用配置里的，见 custom/bilibili/gongyanPlan）
+  gongyanSpecial?: boolean;           // 公演：别的队的特殊公演也切（默认开，只有关掉时才保存成 false）
 }
 
 export type AutoGrabMode = 'flv' | 'ts' | 'backup' | 'clip'; // 旧版的录制方式（现在自动抓取不录直播流了，只用来换算 autoGrabActions）

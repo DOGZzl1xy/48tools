@@ -5,7 +5,6 @@ import { getSetting } from '../settings/settingsStore';
 import { membersPrompt } from '../highlight/highlightMembers';
 import { teamColorOf } from '../highlight/highlightTheme';
 import { readGlossaryFile } from '../highlight/glossaryFile';
-import { readBackground } from '../learn/learnStore';
 import { highlightGeminiConfig, highlightUnavailable, enqueueHighlight, isHighlightQueued } from '../highlight/highlightTask';
 import { pickKey } from '../highlight/highlightShow';
 import { getMemberDirectory, loadMemberDirectory } from '../room/memberDirectory';
@@ -13,6 +12,7 @@ import { DOWNLOAD_END, type HighlightJob, type HighlightProgress, type PreparedS
 import type { GongyanManifest } from './gongyanRecorder';
 import { MANIFEST } from './gongyanFiles';
 import { showNameOf } from './gongyanSchedule';
+import { stageOwner } from '../highlight/highlightStageCore';
 import { prepareGongyanSource } from './gongyanSource';
 
 /**
@@ -35,7 +35,7 @@ export function stageJobOf(manifest: GongyanManifest, dir: string): HighlightJob
 
   return {
     liveId: manifest.show.liveId,
-    member: `SNH48 TEAM ${ team }`,
+    member: stageOwner(team),
     title: show,
     date: dotDate(manifest.show.day),
     count: 'auto',
@@ -45,7 +45,6 @@ export function stageJobOf(manifest: GongyanManifest, dir: string): HighlightJob
     ffmpeg: getFFmpeg(),
     gemini: highlightGeminiConfig(),
     glossary: readGlossaryFile(),
-    learned: readBackground(),
     members: membersPrompt(getMemberDirectory().members, ''),
     stage: {
       team,
@@ -87,7 +86,7 @@ export async function startGongyanHighlight(manifestFile: string): Promise<strin
 
   enqueueHighlight({
     key,
-    title: `SNH48 TEAM ${ manifest.show.team } ${ job.title } 公演`,
+    title: `${ stageOwner(manifest.show.team) } ${ job.title } 公演`,
     job,
     async prepare(signal: AbortSignal, report: (progress: HighlightProgress) => void): Promise<PreparedSource> {
       // 成员名单一天更新一次：开始前确认是新的（取不到时用本机存的那份）

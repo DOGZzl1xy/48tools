@@ -113,7 +113,7 @@ try {
   await win.screenshot({ path: path.join(SHOTS, 'settings.png') });
   check('设置：分区导航', (await win.locator('.settings-nav button').count()) >= 8);
   check('设置：明暗主题可以直接选', (await win.locator('#settings-look .ant-segmented-item').count()) >= 3);
-  check('设置：录播切片', (await win.locator('#settings-highlight .settings-row').count()) === 7);
+  check('设置：录播切片', (await win.locator('#settings-highlight .settings-row').count()) === 6);
   check('设置：B 站公演自动录制并切片的开关', (await win.locator('#settings-live .settings-row', { hasText: 'B 站公演自动录制并切片' }).locator('.ant-switch').count()) === 1);
   check('设置：主题色里有四个团队色', (await win.locator('#settings-look .settings-color').count()) === 11
     && (await Promise.all(['SII 蓝', 'NII 紫', 'HII 橙', 'X 绿'].map((name) => win.locator(`.settings-color[aria-label="主题色：${ name }"]`).count())))
@@ -152,6 +152,14 @@ try {
   await sleep(6000);
   check('公演录播：选了队伍就自动加载', (await win.locator('.ant-table-tbody tr.ant-table-row').count()) > 0);
   await win.screenshot({ path: path.join(SHOTS, 'in-video.png') });
+
+  // 公演排期：规矩（必须切的队、特殊公演）和两张清单；只看不点（开关会改这一场切不切）
+  await go('#/48/Gongyan', 'gongyan', 6000);
+  check('公演排期：必须切的队伍可以勾', (await win.locator('.gongyan .settings-row', { hasText: '必须切的队伍' }).locator('.ant-checkbox-wrapper').count()) === 4);
+  check('公演排期：特殊公演也切的开关', (await win.locator('.gongyan .settings-row', { hasText: '特殊公演也切' }).locator('.ant-switch').count()) === 1);
+  check('公演排期：最近演完的场次列出来了', (await win.locator('.gongyan-list').last().locator('.gongyan-row').count()) > 0);
+  check('公演排期：接下来的每一场都有开关', (await win.locator('.gongyan-list').first().locator('.gongyan-row').count())
+    === (await win.locator('.gongyan-list').first().locator('.ant-switch').count()));
   await go('#/48/Pocket48Record', 'record-again', 2000); // 回到录播下载，下面检查自动切片
 
   // 自动切片：只打开对话框看一眼就取消，不开始任务。列表里可能全是电台（没有这一项），所以多试几行

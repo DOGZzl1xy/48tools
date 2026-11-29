@@ -8,6 +8,7 @@ import Pocket48Record from './Pocket48/Pocket48Record/Pocket48Record';
 import InLive from './Live48/InLive/InLive';
 import InVideo from './Live48/InVideo/InVideo';
 import HighlightsPage from '../../custom/highlight/HighlightsPage'; // 录播切片：挑爆点
+import GongyanPage from '../../custom/bilibili/GongyanPage'; // 公演排期：哪些公演要切
 import RoomPage from '../../custom/room/RoomPage'; // 聊天风格的新房间页，原版是 ./RoomMessage/loader
 import Voice from './Voice/Voice';
 import Friends from './Friends/Friends';
@@ -23,6 +24,7 @@ function Index(props: {}): ReactElement | null {
     { path: 'InVideo', element: <InVideo /> },
     { path: 'RoomMessage', element: <RoomPage /> },
     { path: 'Highlights', element: <HighlightsPage /> },
+    { path: 'Gongyan', element: <GongyanPage /> },
     { path: 'Voice', element: <Voice /> },
     { path: 'Friends', element: <Friends /> },
     { path: 'Qingchunshike', element: <QingchunshikeDynamic /> }

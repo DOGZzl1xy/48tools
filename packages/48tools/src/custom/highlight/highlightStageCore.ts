@@ -50,6 +50,16 @@ export function fitText(text: string, size: number, maxWidth: number, fonts: Fon
   return `${ out }…`;
 }
 
+/* 公演是谁的：「SNH48 TEAM X」；没有队的（主题公演、新生公演、别的团来演的）只写「SNH48」 */
+export function stageOwner(team: string): string {
+  return team ? `SNH48 TEAM ${ team }` : 'SNH48';
+}
+
+/* 画面角上的队伍标记认不出来时写什么：「TEAM X」；没有队的写「SNH48」 */
+export function stageBadgeText(team: string): string {
+  return team ? `TEAM ${ team }` : 'SNH48';
+}
+
 export function stageShowLabel(show: string): string {
   return /公演$/.test(show) ? show : `${ show } 公演`;
 }

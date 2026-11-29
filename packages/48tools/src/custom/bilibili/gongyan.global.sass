@@ -1,0 +1,90 @@
+// 「公演排期」页面（custom/bilibili/GongyanPage）的样式；边距、标题、小标题用设置页的（.settings），颜色变量来自 custom/shell/AppShell。
+
+.gongyan-head
+  display: flex
+  align-items: center
+  justify-content: space-between
+  gap: 16px
+
+.gongyan-lead
+  margin: 8px 0 0
+  color: var(--shell-text-secondary)
+  font-size: 13px
+  line-height: 1.6
+
+.gongyan-list
+  margin: 0
+  padding: 0
+  list-style: none
+
+.gongyan-row
+  display: flex
+  align-items: center
+  gap: 16px
+  min-height: 60px
+  padding: 10px 0
+  border-bottom: 1px solid var(--shell-border)
+
+.gongyan-show
+  display: flex
+  flex: 1
+  align-items: baseline
+  gap: 14px
+  min-width: 0
+
+  time
+    flex: none
+    width: 84px
+    color: var(--shell-text-secondary)
+    font-size: 13px
+    font-variant-numeric: tabular-nums
+
+.gongyan-show-text
+  display: flex
+  flex-direction: column
+  min-width: 0
+
+  b
+    display: flex
+    flex-wrap: wrap
+    align-items: center
+    gap: 6px
+    font-size: 14px
+    font-weight: 600
+
+  small
+    margin-top: 2px
+    overflow: hidden
+    color: var(--shell-text-secondary)
+    font-size: 12.5px
+    text-overflow: ellipsis
+    white-space: nowrap
+
+.gongyan-special
+  background: var(--shell-hover)
+  color: var(--shell-text-secondary)
+
+.gongyan-note
+  flex: none
+  max-width: 300px
+  overflow: hidden
+  color: var(--shell-text-secondary)
+  font-size: 12.5px
+  text-align: right
+  text-overflow: ellipsis
+  white-space: nowrap
+
+  &.is-running
+    color: var(--shell-primary)
+    font-variant-numeric: tabular-nums
+
+.gongyan-live
+  margin-right: 8px
+  color: var(--shell-danger)
+  font-style: normal
+  font-weight: 600
+
+.gongyan-empty
+  padding: 18px 0
+  color: var(--shell-text-tertiary)
+  font-size: 13px

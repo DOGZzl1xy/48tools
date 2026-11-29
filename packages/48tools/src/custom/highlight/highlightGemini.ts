@@ -218,9 +218,9 @@ export function quoteTitle(quote: string, max: number = 12): string {
   return Array.from(out).slice(0, max + 4).join('');
 }
 
-/* 每个提示最后都附上的常识：称呼、专有词汇、成员名单、持续学习总结出来的偏好和背景 */
+/* 每个提示最后都附上的常识：称呼、专有词汇、成员名单 */
 export function knowledge(meta: LiveMeta): string {
-  return [pronoun(), meta.glossary, meta.members, meta.learned]
+  return [pronoun(), meta.glossary, meta.members]
     .filter((text: string | undefined): text is string => Boolean(text))
     .map((text: string): string => `\n${ text }`)
     .join('');
@@ -385,32 +385,6 @@ export function readTitles(titles: unknown): Array<string> {
     .filter((title: string): boolean => title !== ''))).slice(0, MAX_TITLES);
 }
 
-/* 标题是不是从原话里截的：标点、空格不算，连着的 6 个字以上都一样；8 个字以上的容许听错、写错一个字。
-   太短的不算（「性感皮卡丘」这种词组，她说过，拿来点题也是自己想的） */
-export function isQuoteTitle(title: string, spoken: string): boolean {
-  const letters: (text: string) => Array<string> = (text: string): Array<string> => Array.from(text.toLowerCase()).filter((ch: string): boolean => /[\p{L}\p{N}]/u.test(ch));
-  const want: Array<string> = letters(title);
-  const heard: Array<string> = letters(spoken);
-
-  if (want.length < 6) return false;
-
-  for (let from: number = 0; from + want.length <= heard.length; from++) {
-    const wrong: number = want.reduce((sum: number, ch: string, at: number): number => sum + (ch === heard[from + at] ? 0 : 1), 0);
-
-    if (wrong <= (want.length >= 8 ? 1 : 0)) return true;
-  }
-
-  return false;
-}
-
-/* 截原话的标题只当备选（用户 2026-11-24 定的：第一个会写在画面和封面上）：第一个是原话时，把后面第一个自己想的换到前面；全是原话就不动 */
-export function ownTitleFirst(titles: Array<string>, spoken: Array<string>): Array<string> {
-  const isQuote: (title: string) => boolean = (title: string): boolean => spoken.some((text: string): boolean => isQuoteTitle(title, text));
-  const own: string | undefined = titles.find((title: string): boolean => !isQuote(title));
-
-  return own === undefined ? titles : [own, ...titles.filter((title: string): boolean => title !== own)];
-}
-
 /* 第 2 步的结果：缺的东西用第 1 步的补上；member 是主播（「其他主角」里不能有她自己） */
 export function readScript(data: any, highlight: Highlight, member: string = ''): ClipScript {
   const lines: Array<CaptionLine> = (Array.isArray(data?.lines) ? data.lines : []).map((item: any): CaptionLine => ({
@@ -424,10 +398,9 @@ export function readScript(data: any, highlight: Highlight, member: string = '')
     .map((point: unknown): string => String(point ?? '').trim())
     .filter((point: string): boolean => point !== '');
 
-  // 三个标题：去掉空的和重复的。以前只有一个 title（存下来的旧结果），也认
-  const titles: Array<string> = ownTitleFirst(
-    readTitles([...(Array.isArray(data?.titles) ? data.titles : []), data?.title]),
-    [lines.map((line: CaptionLine): string => line.text).join(''), highlight.quote]);
+  // 三个标题：去掉空的和重复的，顺序照模型给的（第一个先写在画面和封面上；以前把截原话的挪到后面，
+  // 用户 2026-11-28 看了实际定的标题以后改成以原话为主，不再挪）。以前只有一个 title（存下来的旧结果），也认
+  const titles: Array<string> = readTitles([...(Array.isArray(data?.titles) ? data.titles : []), data?.title]);
 
   if (titles.length === 0) titles.push(cleanTitle(highlight.title));
 

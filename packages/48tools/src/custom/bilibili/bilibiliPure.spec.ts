@@ -4,7 +4,7 @@
 import * as zlib from 'node:zlib';
 import { wbiKeyOf, mixinKeyOf, signWbi } from './biliWbi';
 import { encodePacket, decodeFrame, commentOf, OP_MESSAGE, OP_AUTH_REPLY, type Decompress } from './biliDanmuProtocol';
-import { beijingClock, inWatchWindow, teamOfShow, liveWantedShows, showNameOf } from './gongyanSchedule';
+import { beijingClock, inWatchWindow, teamOfShow, liveShows, showNameOf } from './gongyanSchedule';
 
 const decompress: Decompress = { brotli: (b: Buffer): Buffer => zlib.brotliDecompressSync(b), inflate: (b: Buffer): Buffer => zlib.inflateSync(b) };
 
@@ -97,15 +97,13 @@ describe('公演：什么时候查、录哪些队', (): void => {
     expect(showNameOf('TEAM NII《新芽之契》十三周年庆特别公演')).toBe('《新芽之契》十三周年庆特别公演');
   });
 
-  test('正在直播、而且是 SII / NII / HII / X 的才录（GNZ48 的 NIII 不录）', (): void => {
+  test('正在直播的才管（录不录、只抓弹幕由 ./gongyanPlan 定）', (): void => {
     const list: Array<{ liveId: string; title: string; subTitle: string; status: number }> = [
       { liveId: '1', title: 'A', subTitle: 'Team X 剧场公演', status: 2 },
-      { liveId: '2', title: 'B', subTitle: 'Team SII 剧场公演', status: 2 },
       { liveId: '3', title: 'C', subTitle: 'Team NII 剧场公演', status: 1 },
-      { liveId: '4', title: 'D', subTitle: 'Team HII 剧场公演', status: 2 },
-      { liveId: '5', title: 'E', subTitle: 'Team NIII 剧场公演', status: 2 }
+      { liveId: '4', title: 'D', subTitle: '新生公演', status: 2 }
     ];
 
-    expect(liveWantedShows(list).map((show: { liveId: string; team: string }): string => `${ show.liveId }:${ show.team }`)).toEqual(['1:X', '2:SII', '4:HII']);
+    expect(liveShows(list).map((show: { liveId: string }): string => show.liveId)).toEqual(['1', '4']);
   });
 });

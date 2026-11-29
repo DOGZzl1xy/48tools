@@ -3,7 +3,7 @@
  * 录播自动切片里问 Gemini 的部分：提示里给了什么、结果怎么读、接口出错时怎么办。接口换成假的。
  */
 import {
-  geminiJson, findRequest, readFound, scriptRequest, readScript, stageTitlesRequest, readTitles, quoteTitle, isQuoteTitle, ownTitleFirst, coverRequest, cleanTitle, ContentRefused, pronoun,
+  geminiJson, findRequest, readFound, scriptRequest, readScript, stageTitlesRequest, readTitles, quoteTitle, coverRequest, cleanTitle, ContentRefused, pronoun,
   type GeminiConfig, type GeminiAsk
 } from './highlightGemini';
 import type { Highlight } from './highlightTypes';
@@ -257,29 +257,13 @@ describe('片段的字幕、标题、简介', (): void => {
     expect(titles).toEqual(['我要退网了真的']);
   });
 
-  test('截原话的标题不放第一个：后面有自己想的就换到前面，全是原话的不动', (): void => {
-    const spoken: string = '然后我就说，你急什么呀又没说你，她就不说话了';
-
-    expect(isQuoteTitle('你急什么呀又没说你', spoken)).toBe(true);
-    expect(isQuoteTitle('你急什么呀，又没说她', spoken)).toBe(true);      // 8 个字以上容许错一个字
-    expect(isQuoteTitle('你急什么又没说她', spoken)).toBe(false);          // 少了字、又错了字
-    expect(isQuoteTitle('不说话', spoken)).toBe(false);                    // 太短的不算
-    expect(isQuoteTitle('她就不说话了', spoken)).toBe(true);
-    expect(isQuoteTitle('她就不讲话了', spoken)).toBe(false);
-    expect(isQuoteTitle('她就不说话了后来呢然后呢', '她就不说话了')).toBe(false);
-
-    expect(ownTitleFirst(['你急什么呀又没说你', '全队最急的人', '又没说你'], [spoken])).toEqual(['全队最急的人', '你急什么呀又没说你', '又没说你']);
-    expect(ownTitleFirst(['全队最急的人', '你急什么呀又没说你'], [spoken])).toEqual(['全队最急的人', '你急什么呀又没说你']);
-    expect(ownTitleFirst(['你急什么呀又没说你', '她就不说话了'], [spoken])).toEqual(['你急什么呀又没说你', '她就不说话了']);
-    expect(ownTitleFirst([], [spoken])).toEqual([]);
-
-    // 写字幕的结果：原话跨两句字幕也认得出；字幕里没有、只在最关键的那句话里的也认
+  test('三个标题的顺序照模型给的：第一个是截的原话也不挪到后面', (): void => {
     const line: { start: number; end: number; keep: boolean } = { start: 0, end: 1, keep: true };
     const script: ReturnType<typeof readScript> = readScript({
-      lines: [{ ...line, text: '你急什么呀' }, { ...line, text: '又没说你' }], titles: ['你急什么呀又没说你', '我已经说服了我自己', '全队最急的人']
-    }, { ...highlight, quote: '我已经说服了我自己，真的' });
+      lines: [{ ...line, text: '你急什么呀' }, { ...line, text: '又没说你' }], titles: ['你急什么呀又没说你', '娜姐：你急什么呀', '全队最急的人']
+    }, highlight);
 
-    expect([script.title, script.titles]).toEqual(['全队最急的人', ['全队最急的人', '你急什么呀又没说你', '我已经说服了我自己']]);
+    expect([script.title, script.titles]).toEqual(['你急什么呀又没说你', ['你急什么呀又没说你', '娜姐：你急什么呀', '全队最急的人']]);
   });
 
   test('公演唱歌、失误的片段只问标题：说清楚是哪首歌、谁唱的，带上说明和自己取的封面标题', (): void => {

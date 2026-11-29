@@ -2,6 +2,7 @@
 import got from 'got';
 import { getBilibiliCookie } from '../../utils/utils';
 import { wbiKeyOf, mixinKeyOf, signWbi } from './biliWbi';
+import { measureWith, type ClockProbe } from './clockSkew';
 
 /**
  * B 站直播用到的几个接口（都走 Node 的 got，带上「B 站登录」存的 cookie；没登录时现取一个匿名的 buvid3）。
@@ -24,6 +25,18 @@ async function getJson<T>(url: string, cookie: string, referer: string = 'https:
   });
 
   return res.body;
+}
+
+/* 这台电脑的时钟慢了多少毫秒（看 B 站回应里的 Date，见 ./clockSkew）；量不出来返回 undefined */
+export function measureClockSkew(): Promise<number | undefined> {
+  return measureWith(async (): Promise<ClockProbe> => {
+    const sentAt: number = Date.now();
+    const res: { headers: Record<string, string | undefined> } = await got('https://api.live.bilibili.com/room/v1/Room/room_init?id=48', {
+      timeout: { request: 8_000 }, throwHttpErrors: false, headers: { 'User-Agent': UA }
+    });
+
+    return { date: res.headers.date, sentAt, receivedAt: Date.now() };
+  });
 }
 
 /* 请求时带的 cookie：登录了就用登录的（里面有 buvid3）；没有 buvid3 时补一个匿名的 */

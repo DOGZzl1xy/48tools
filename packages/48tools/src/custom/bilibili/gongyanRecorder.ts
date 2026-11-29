@@ -5,7 +5,7 @@ import * as path from 'node:path';
 import { getFFmpeg } from '../../utils/utils';
 import { queueTaskStart, queueTaskProgress, queueTaskEnd } from '../downloadQueue/downloadQueue';
 import { clock } from '../highlight/highlightTime';
-import { roomInfo, playUrl, type BiliRoomInfo } from './biliApi';
+import { roomInfo, playUrl, measureClockSkew, type BiliRoomInfo } from './biliApi';
 import { BiliDanmuRecorder } from './biliDanmuRecorder';
 import { MANIFEST, recordingFolderName } from './gongyanFiles';
 
@@ -21,7 +21,7 @@ export interface GongyanShow {
   liveId: string;   // 口袋48 公演的 liveId
   title: string;    // 《Fire X》2.0公演
   subTitle: string; // Team X 剧场公演
-  team: string;     // X / NII / HII
+  team: string;     // X / NII / HII；认不出队的（主题公演、新生公演、别的团来演的）是空的
   day: string;      // 北京时间的日期 2026-11-21
 }
 
@@ -44,6 +44,9 @@ export interface GongyanManifest {
   danmu: string;        // 弹幕文件名
   danmuCount?: number;
   joined?: string;      // 几段接成的 mp4（文件名）；有了它以后 ts 就删掉了，重切时直接用它
+  danmuOnly?: boolean;  // 这一场只抓了弹幕、没录视频（不在要切的场次里，见 ./gongyanPlan）；以后补切时用口袋48 的公演录播
+  clockSkew?: number;   // 开始时这台电脑的时钟慢了多少毫秒（./clockSkew）；用口袋48 的录播补切时对弹幕要用
+  replay?: boolean;     // 视频是口袋48 的公演录播（parts 是按录播分片的时间换算出来的，见 ./replayTimeline）
 }
 
 const DANMU_FILE: string = 'danmu.lrc';
@@ -113,6 +116,23 @@ async function writeManifest(dir: string, manifest: GongyanManifest): Promise<vo
   await fsP.writeFile(path.join(dir, MANIFEST), JSON.stringify(manifest, null, 2), { encoding: 'utf8' });
 }
 
+/* 量一下这台电脑的时钟差多少，记进 manifest（不等它：量不出来也照样录） */
+async function noteClockSkew(dir: string, manifest: GongyanManifest): Promise<void> {
+  if (manifest.clockSkew !== undefined) return;
+
+  const skew: number | undefined = await measureClockSkew();
+
+  if (skew === undefined) return;
+
+  manifest.clockSkew = skew;
+  await writeManifest(dir, manifest).catch((): void => undefined);
+}
+
+/* 队伍和公演名：「X 《Fire X》2.0公演」；没有队的只写公演名 */
+function showLabel(show: GongyanShow): string {
+  return [show.team, show.title].filter(Boolean).join(' ');
+}
+
 /**
  * 开始录（不等录完）
  * @param { GongyanShow } show
@@ -137,7 +157,7 @@ export function startGongyanRecording(
   const dir: string = resume?.dir ?? path.join(baseDir, recordingFolderName(show));
 
   running.set(show.liveId, stop);
-  queueTaskStart({ id, title: `B站公演 ${ show.team } ${ show.title }`, kind: 'B站公演录制', filePath: dir, detail: '准备录制…', stop });
+  queueTaskStart({ id, title: `B站公演 ${ showLabel(show) }`, kind: 'B站公演录制', filePath: dir, detail: '准备录制…', stop });
 
   void (async (): Promise<void> => {
     let manifest: GongyanManifest | undefined;
@@ -167,6 +187,9 @@ export function startGongyanRecording(
           version: 1, room: info.roomId, show, biliTitle: info.title, cover: info.cover || info.keyframe, startedAt: Date.now(), parts: [], danmu: DANMU_FILE
         };
       }
+
+      delete manifest.danmuOnly; // 原来只抓弹幕、现在接着录视频的：不算只抓弹幕了
+      void noteClockSkew(dir, manifest);
 
       const startedAt: number = manifest.startedAt;
 
@@ -264,6 +287,87 @@ export function startGongyanRecording(
     } catch (err) {
       danmu?.stop();
       console.error('B 站公演录制失败', err);
+      queueTaskEnd(id, 'error', err instanceof Error ? err.message : String(err));
+    } finally {
+      running.delete(show.liveId);
+    }
+  })();
+}
+
+/**
+ * 只抓弹幕，不录视频（不等抓完）：这一场不在要切的场次里时用。弹幕很小（一场不到 1 MB），以后想切可以用口袋48 的公演录播补，
+ * 补的时候按 manifest.json 里记的开始时间和时钟差把弹幕对上（./gongyanReplay）。房间不在直播了（连着查几次）或者点了停止就结束。
+ * @param { GongyanShow } show
+ * @param { string } baseDir
+ * @param { number | string } room - B 站房间号（短号也行）
+ * @param { { dir: string; manifest: GongyanManifest } } [resume] - 抓到一半程序重启了：接着抓进原来的文件（开始时间不变）
+ */
+export function startGongyanDanmuCapture(
+  show: GongyanShow, baseDir: string, room: number | string, resume?: { dir: string; manifest: GongyanManifest }
+): void {
+  if (running.has(show.liveId)) return;
+
+  let stopped: boolean = false;
+  const stop: () => void = (): void => {
+    stopped = true;
+  };
+  const id: string = `gongyan:${ show.liveId }`;
+  const dir: string = resume?.dir ?? path.join(baseDir, recordingFolderName(show));
+
+  running.set(show.liveId, stop);
+  queueTaskStart({ id, title: `B站公演弹幕 ${ showLabel(show) }`, kind: 'B站公演弹幕', filePath: dir, detail: '准备抓弹幕…', stop });
+
+  void (async (): Promise<void> => {
+    let danmu: BiliDanmuRecorder | undefined;
+    let danmuCount: number = 0;
+
+    try {
+      await fsP.mkdir(dir, { recursive: true });
+
+      const info: BiliRoomInfo = await roomInfo(room);
+      const manifest: GongyanManifest = resume ? { ...resume.manifest, room: info.roomId, endedAt: undefined } : {
+        version: 1, room: info.roomId, show, biliTitle: info.title, cover: info.cover || info.keyframe, startedAt: Date.now(), parts: [], danmu: DANMU_FILE,
+        danmuOnly: true
+      };
+      const startedAt: number = manifest.startedAt;
+
+      await writeManifest(dir, manifest);
+      void noteClockSkew(dir, manifest);
+      danmu = new BiliDanmuRecorder({
+        roomId: info.roomId,
+        file: path.join(dir, DANMU_FILE),
+        startedAt,
+        onCount: (count: number): void => {
+          danmuCount = count;
+        }
+      });
+      danmu.start();
+
+      // 每 30 秒看一次房间还在不在直播；连着几次都不在就结束
+      for (let offline: number = 0; !stopped && offline < OFFLINE_CHECKS;) {
+        queueTaskProgress(id, undefined, `只抓弹幕（这一场不切）… 已经 ${ clock((Date.now() - startedAt) / 1_000) }，弹幕 ${ danmuCount } 条`);
+        await sleep(OFFLINE_CHECK_MS);
+
+        try {
+          offline = (await roomInfo(info.roomId)).live ? 0 : offline + 1;
+        } catch { /* 查不到时当作还在播 */ }
+      }
+
+      danmu.stop();
+
+      try {
+        danmuCount = fs.readFileSync(path.join(dir, DANMU_FILE), 'utf8').split('\n').filter(Boolean).length;
+      } catch {
+        danmuCount = 0; // 一条弹幕都没有时没有这个文件
+      }
+
+      manifest.endedAt = Date.now();
+      manifest.danmuCount = danmuCount;
+      await writeManifest(dir, manifest);
+      queueTaskEnd(id, 'done', undefined, `弹幕 ${ danmuCount } 条（没录视频；想切这一场，在「公演排期」里用口袋48 的录播补）`);
+    } catch (err) {
+      danmu?.stop();
+      console.error('B 站公演弹幕抓取失败', err);
       queueTaskEnd(id, 'error', err instanceof Error ? err.message : String(err));
     } finally {
       running.delete(show.liveId);

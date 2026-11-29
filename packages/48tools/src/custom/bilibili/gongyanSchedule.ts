@@ -10,12 +10,20 @@ export const BILI_GONGYAN_ROOM: number = 48;                 // B 站 SNH48 直�
 // 录哪些队、在哪些时间段里每分钟查一次有没有开播：在配置里（../sync/packTypes 的 gongyanTeams、gongyanWindows）
 const BEIJING_OFFSET_MINUTES: number = 8 * 60;
 
+export const SNH48_GROUP_ID: number = 10;                    // 口袋48 公演列表里 SNH48 的 groupId（列表只要这个团的）
+
+export interface ShowTeam {
+  teamName?: string;  // TEAM NII
+  groupId?: number;   // 10 是 SNH48
+}
+
 export interface ShowInfo {
   liveId: string;
   title: string;      // 《Fire X》2.0公演
   subTitle: string;   // Team X 剧场公演
   status: number;     // 1 未开始，2 直播中
   stime?: string;
+  teamList?: Array<ShowTeam>; // 口袋48 给的演出队伍（主题公演、新生公演是空的）
 }
 
 /* 北京时间的「从 0 点起的分钟」和日期（YYYY-MM-DD） */
@@ -58,15 +66,43 @@ export function showNameOf(title: string): string {
   return (plain ? plain[1].trim() : name) || title.trim();
 }
 
-/* 现在正在直播、而且是要录的队的公演 */
-export function liveWantedShows(list: Array<ShowInfo>): Array<ShowInfo & { team: string }> {
-  const out: Array<ShowInfo & { team: string }> = [];
+/**
+ * 公演是哪个队的（比 teamOfShow 多看一样）：标题、副标题里认不出来时，看口袋48 给的演出队伍——
+ * 只有一个队、而且是 SNH48 的才算（2026-10-25 NII《肆时墟》的副标题是「根据…顺位全新编排」，没写队名，演出队伍里有）。
+ * 别的团来上海演的（TEAM G 上海巡演）、几个队一起演的、主题公演、新生公演：没有队，返回 undefined
+ */
+export function showTeam(show: Pick<ShowInfo, 'title' | 'subTitle' | 'teamList'>): string | undefined {
+  const named: string | undefined = teamOfShow(show);
 
-  for (const show of list) {
-    const team: string | undefined = teamOfShow(show);
+  if (named) return named;
 
-    if (Number(show.status) === 2 && team && pack().config.gongyanTeams.includes(team)) out.push({ ...show, team });
-  }
+  const teams: Array<ShowTeam> = show.teamList ?? [];
 
-  return out;
+  if (teams.length !== 1 || Number(teams[0].groupId) !== SNH48_GROUP_ID) return undefined;
+
+  const match: RegExpExecArray | null = /^\s*(?:team\s*)?(SII|NII|HII|X)\s*$/i.exec(teams[0].teamName ?? '');
+
+  return match ? match[1].toUpperCase() : undefined;
+}
+
+/**
+ * 是不是平常的场次：标题只是「《公演名》（版本号）公演」，副标题只是「Team X 剧场公演」或者「新生公演」。
+ * 不是平常场次的都算特殊公演（首演、千秋乐、生日、毕业、季度 MVP、周年庆、主题公演、巡演、答谢公演……）：
+ * 名字怎么起没有规律，所以不去认「特殊」的词，只认「平常」的样子，认不出来的一律当特殊的（宁可多录一场）
+ */
+export function isRegularShow(show: Pick<ShowInfo, 'title' | 'subTitle'>): boolean {
+  const title: string = (show.title ?? '').replace(/^\s*(?:SNH48\s*)?(?:team\s*)?(?:SII|NII|HII|X)(?:队)?\s*(?=《)/i, '').trim();
+  const subTitle: string = (show.subTitle ?? '').trim();
+
+  return /^《[^《》]+》\s*[\d.]*\s*(?:剧场)?公演$/.test(title)
+    && /^(?:(?:SNH48\s*)?team\s*(?:SII|NII|HII|X)\s*剧场公演|新生公演)$/i.test(subTitle);
+}
+
+export function isSpecialShow(show: Pick<ShowInfo, 'title' | 'subTitle'>): boolean {
+  return !isRegularShow(show);
+}
+
+/* 现在正在直播的公演（要不要录、只抓弹幕，见 ./gongyanPlan） */
+export function liveShows(list: Array<ShowInfo>): Array<ShowInfo> {
+  return list.filter((show: ShowInfo): boolean => Number(show.status) === 2);
 }

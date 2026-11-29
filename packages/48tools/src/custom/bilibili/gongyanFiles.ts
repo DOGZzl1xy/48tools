@@ -11,9 +11,9 @@ import type { GongyanManifest, GongyanShow } from './gongyanRecorder';
  */
 export const MANIFEST: string = 'manifest.json';
 
-/* 文件夹名：「2026-11-22 NII 《新芽之契》…」；标题里已经有队名（「TEAM NII《…》」）时不再重复 */
+/* 文件夹名：「2026-11-22 NII 《新芽之契》…」；标题里已经有队名（「TEAM NII《…》」）、或者这场没有队时，只写日期和标题 */
 export function recordingFolderName(show: Pick<GongyanShow, 'day' | 'team' | 'title'>): string {
-  const hasTeam: boolean = teamOfShow({ title: show.title, subTitle: '' }) === show.team;
+  const hasTeam: boolean = !show.team || teamOfShow({ title: show.title, subTitle: '' }) === show.team;
 
   return safeFileName(hasTeam ? `${ show.day } ${ show.title }` : `${ show.day } ${ show.team } ${ show.title }`, 80);
 }
@@ -26,8 +26,34 @@ export function readManifest(dir: string): GongyanManifest | undefined {
   }
 }
 
+/**
+ * 这一场本机有什么：
+ *   clips  找过爆点了（切片文件夹里有清单）
+ *   video  有录像（接好的 mp4，或者还没接的几段）
+ *   danmu  只有弹幕（只抓了弹幕，或者录像删掉了）
+ *   empty  文件夹在，但什么都没有
+ */
+export type RecordingState = 'clips' | 'video' | 'danmu' | 'empty';
+
+function hasFile(dir: string, name: string | undefined): boolean {
+  return Boolean(name) && fs.existsSync(path.join(dir, name!));
+}
+
+/* 本机有没有这一场的视频（接好的 mp4，或者还没接的几段） */
+export function recordingHasVideo(dir: string, manifest: GongyanManifest): boolean {
+  return hasFile(dir, manifest.joined) || manifest.parts.some((part: { file: string }): boolean => hasFile(dir, part.file));
+}
+
+export function recordingState(dir: string, manifest: GongyanManifest): RecordingState {
+  if (hasFile(dir, path.join('切片', '爆点.json'))) return 'clips';
+
+  if (recordingHasVideo(dir, manifest)) return 'video';
+
+  return hasFile(dir, manifest.danmu) ? 'danmu' : 'empty';
+}
+
 /* baseDir 下面所有的录像文件夹 */
-function allRecordings(baseDir: string): Array<{ dir: string; manifest: GongyanManifest }> {
+export function allRecordings(baseDir: string): Array<{ dir: string; manifest: GongyanManifest }> {
   let names: Array<string> = [];
 
   try {

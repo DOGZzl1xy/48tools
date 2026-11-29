@@ -1,5 +1,5 @@
 import { clock, CLIP_MIN_SECONDS, CLIP_MAX_SECONDS } from '../highlight/highlightTime';
-import { stageShowLabel } from '../highlight/highlightStageCore';
+import { stageOwner, stageShowLabel } from '../highlight/highlightStageCore';
 import type { Highlight } from '../highlight/highlightTypes';
 import type {
   FindPromptInput, HighlightPrompts, ScriptPromptInput, StageFindPromptInput, StageTitlesPromptInput
@@ -49,7 +49,7 @@ ${ danmuBlock(danmuText, heat) }${ knowledge }`;
 
 /* 第 1 步（公演版） */
 function stageFind({ window, danmuText, heat, quotes, knowledge, stage }: StageFindPromptInput): string {
-  return `这段音频是 SNH48 TEAM ${ stage.team } ${ stageShowLabel(stage.show) }（${ stage.date }）的录像里的一段`
+  return `这段音频是 ${ stageOwner(stage.team) } ${ stageShowLabel(stage.show) }（${ stage.date }）的录像里的一段`
     + `（整场的第 ${ clock(window.start) } 到 ${ clock(window.start + window.length) }）。
 请听完，找出适合单独剪出来的片段，分三类（kind）：
 - mc：说话环节里精彩的一段，剪掉停顿以后要在 ${ LENGTH }之间。
@@ -79,7 +79,7 @@ function notes(highlight: Highlight): string {
 /* 第 2 步：一个片段的逐句字幕、留不留、标题、简介、看点 */
 function script({ meta, highlight, clipLength, danmu, note, stage, knowledge }: ScriptPromptInput): string {
   const source: string = stage
-    ? `SNH48 TEAM ${ stage.team } ${ stageShowLabel(stage.show) }（${ stage.date }）的录像`
+    ? `${ stageOwner(stage.team) } ${ stageShowLabel(stage.show) }（${ stage.date }）的录像`
     : `${ meta.member } 的直播「${ meta.title }」`;
 
   return `这段音频（${ Math.round(clipLength) } 秒）来自 ${ source }。要从里面剪出一个片段，主题是：「${ highlight.title }」。${ notes(highlight) }
@@ -108,7 +108,7 @@ function stageTitles({ highlight, stage, knowledge }: StageTitlesPromptInput): s
     ? `一首歌${ song && song !== '未知' ? `《${ song }》` : '' }${ highlight.singers?.length ? `，演唱的是${ highlight.singers.join('、') }` : '' }`
     : '表演中的一个失误或意外';
 
-  return `我们从 SNH48 TEAM ${ stage.team } ${ stageShowLabel(stage.show) }（${ stage.date }）的录像里剪了一个片段，内容是${ what }。
+  return `我们从 ${ stageOwner(stage.team) } ${ stageShowLabel(stage.show) }（${ stage.date }）的录像里剪了一个片段，内容是${ what }。
 说明是：「${ highlight.reason }」。${ highlight.coverTitle ? `封面上的标题已经定了：「${ highlight.coverTitle }」，titles 请另外写，不要照抄。` : '' }
 请只按说明写 titles：三个标题，每个最长 16 个字。${ knowledge }`;
 }

@@ -72,7 +72,7 @@ function TeamBadge(props: { readonly info: ShowInfo }): ReactElement | null {
   const { info }: { readonly info: ShowInfo } = props;
   const directory: ReturnType<typeof useMemberDirectory> = useMemberDirectory();
   const team: { label: string; title: string } | undefined = info.stage
-    ? { label: info.stage.team, title: `SNH48 TEAM ${ info.stage.team }` }
+    ? (info.stage.team ? { label: info.stage.team, title: `SNH48 TEAM ${ info.stage.team }` } : undefined) // 没有队的公演（主题公演、新生公演）不写
     : teamOfName(directory, shortName(info.member));
 
   return team ? <span className="room-team" title={ team.title }>{ team.label }</span> : null;

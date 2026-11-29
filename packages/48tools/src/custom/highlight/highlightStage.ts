@@ -256,7 +256,7 @@ export function stageCoverLines(highlight: Highlight, title: string, own: boolea
 export function stageTeamTag(team: string): string {
   const code: string = team.trim().replace(/^(?:SNH|GNZ|BEJ|CKG|CGT|SHY)48\s*/i, '').replace(/^TEAM\s*/i, '').trim().toUpperCase();
 
-  return pack().config.stageTeamTags[code] || code || team.trim();
+  return pack().config.stageTeamTags[code] || code || team.trim() || 'SNH48'; // 没有队的（主题公演、新生公演）写团名
 }
 
 /**
