@@ -11,7 +11,7 @@ import {
   parseLrc, planWindows, mergeHighlights, targetCount, safeFileName, clock, AGY_WINDOW_LENGTH, AGY_WINDOW_OVERLAP, AUTO_SCORE,
   clipWindow, clipLengthProblem, clipLengthNote, CLIP_MIN_SECONDS, CLIP_MAX_SECONDS, RETRY_EXTRA_CONTEXT, type ClipWindow
 } from './highlightTime';
-import { tidyLines, buildSegments } from './highlightCut';
+import { tidyLines, joinNearby, buildSegments, JOIN_GAP, OLD_GAP } from './highlightCut';
 import { alignLines, envelopeOf, syllablePeaks } from './highlightAlign';
 import { timeLinesByTokens, type TimedToken, type TokenTiming } from './highlightTokens';
 import { fixHighlightTimes } from './highlightQuotes';
@@ -290,6 +290,7 @@ interface ClipCut {
   script: ClipScript;
   lines: Array<CaptionLine>;
   timing: string;              // 字幕的时间是怎么定的（写进说明）
+  gap?: number;                // 留下的两句之间隔多久以内不剪（整段保留的没有）
   segments: Array<Segment>;
   total: number;               // 剪完多长（秒）
 }
@@ -381,9 +382,18 @@ async function scriptAndCut(
     }
   }
 
-  const { segments, total }: { segments: Array<Segment>; total: number } = buildSegments(lines, window.length);
+  // 留下的两句离得近就连在一起，不在中间剪一刀（用户 2026-11-29 定的）
+  const joined: Array<CaptionLine> = joinNearby(lines);
+  const cut: { segments: Array<Segment>; total: number } = buildSegments(joined, window.length, JOIN_GAP);
 
-  return { window, script, lines, timing, segments, total };
+  // 连起来以后超过了最长的长度、照以前那样剪又不超：这一个还照以前那样剪（不然会因为太长被跳过）
+  if (clipLengthProblem(cut.total) === 'long') {
+    const tight: { segments: Array<Segment>; total: number } = buildSegments(lines, window.length, OLD_GAP);
+
+    if (clipLengthProblem(tight.total) !== 'long') return { window, script, lines, timing, gap: OLD_GAP, ...tight };
+  }
+
+  return { window, script, lines: joined, timing, gap: JOIN_GAP, ...cut };
 }
 
 /* 公演里唱歌、失误的片段写的东西：用找爆点时给的，再问 Gemini 要几个标题给人选（人自己取过的不算 Gemini 的）；问不到就只有原来的 */
@@ -507,6 +517,7 @@ async function writeClip(
     script: cut.script,
     lines: cut.lines,
     timing: cut.timing,
+    gap: cut.gap,
     whole: kind !== 'mc',
     frames,
     pictures,

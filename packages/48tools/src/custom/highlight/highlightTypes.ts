@@ -63,6 +63,7 @@ export interface ClipDraft {
   length: number;
   whole?: boolean;               // 公演的唱歌、失误：整段保留，没有字幕
   lines: Array<CaptionLine>;     // 这一段里的全部句子，时间对好了；字可以改
+  gap?: number;                  // 留下的两句之间隔多久以内不剪（秒）；2026-11-29 以前写的没有这一项，按那时的 2 秒算（见 ./highlightCut）
   timing: string;                // 字幕的时间是怎么定的（写在说明里）
   titles: Array<string>;         // Gemini 起的，最多三个
   more: Array<string>;

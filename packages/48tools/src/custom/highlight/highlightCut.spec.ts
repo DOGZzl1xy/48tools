@@ -1,7 +1,7 @@
 /**
- * 录播自动切片的「剪」：整理模型给的句子、用静音修正时间、留下的句子拼成几段、时间换算。
+ * 录播自动切片的「剪」：整理模型给的句子、离得近的连在一起、留下的句子拼成几段、时间换算。
  */
-import { tidyLines, buildSegments, toOut } from './highlightCut';
+import { tidyLines, joinNearby, buildSegments, toOut, JOIN_GAP, OLD_GAP } from './highlightCut';
 import type { CaptionLine, Segment } from './highlightTypes';
 
 function line(start: number, end: number, keep: boolean = true, text: string = '一句话'): CaptionLine {
@@ -28,6 +28,41 @@ describe('tidyLines', (): void => {
   });
 });
 
+describe('joinNearby', (): void => {
+  const keeps: (lines: Array<CaptionLine>) => string = (lines: Array<CaptionLine>): string => lines.map((item: CaptionLine): string => (item.keep ? '留' : '剪')).join('');
+
+  test('留下的两句只隔十几秒：中间不要的话也留下，不在中间剪一刀', (): void => {
+    const joined: Array<CaptionLine> = joinNearby([
+      line(0, 4, false),       // 开头无关的话：不动
+      line(4.1, 8),
+      line(8.2, 12, false),    // 感谢礼物，4 秒
+      line(12.2, 20, false),   // 又念了一条弹幕，8 秒
+      line(20.5, 24),
+      line(24.2, 27, false)    // 结尾无关的话：不动
+    ]);
+
+    expect(keeps(joined)).toBe('剪留留留留剪');
+    expect(joined[2].text).toBe('一句话'); // 字幕照样显示，只是 keep 变了
+    expect(buildSegments(joined, 40).segments.map((item: Segment): Array<number> => [item.from, item.to])).toEqual([[1, 4]]);
+  });
+
+  test('隔得远（超过 JOIN_GAP）：中间还是剪掉', (): void => {
+    const lines: Array<CaptionLine> = [line(0, 5), line(5.2, 30, false), line(30.5, 34)];
+
+    expect(JOIN_GAP).toBe(20);
+    expect(joinNearby(lines)).toBe(lines); // 没有要改的，原样返回
+    expect(buildSegments(joinNearby(lines), 40).segments).toHaveLength(2);
+    // 刚好在界线上的连起来
+    expect(keeps(joinNearby([line(0, 5), line(5.2, 24, false), line(25, 28)]))).toBe('留留留');
+  });
+
+  test('一连几处都离得近：全部连成一段', (): void => {
+    const joined: Array<CaptionLine> = joinNearby([line(0, 5), line(6, 9, false), line(10, 14), line(15, 21, false), line(22, 26), line(40, 44, false)]);
+
+    expect(keeps(joined)).toBe('留留留留留剪');
+  });
+});
+
 describe('buildSegments', (): void => {
   test('连着的句子是一段，开头结尾多留一点', (): void => {
     const { segments, total }: { segments: Array<Segment>; total: number } = buildSegments([line(10, 12), line(12.5, 15)], 100);
@@ -38,7 +73,12 @@ describe('buildSegments', (): void => {
     expect(total).toBeCloseTo(7.8);
   });
 
-  test('中间空得久就剪掉；不要的句子不会被带进来', (): void => {
+  test('两句之间没有话、只是空了十几秒：不剪，是一段；空得比 JOIN_GAP 久才剪', (): void => {
+    expect(buildSegments([line(0, 5), line(18, 22)], 60).segments).toHaveLength(1);
+    expect(buildSegments([line(0, 5), line(30, 34)], 60).segments).toHaveLength(2);
+  });
+
+  test('以前的草稿（按 2 秒算）：中间空得久就剪掉；不要的句子不会被带进来', (): void => {
     const lines: Array<CaptionLine> = [
       line(0, 4, false),       // 开头无关的话
       line(4.1, 8),
@@ -48,7 +88,7 @@ describe('buildSegments', (): void => {
       line(25, 28),            // 前面沉默了 7 秒
       line(28.2, 30, false)
     ];
-    const { segments, total }: { segments: Array<Segment>; total: number } = buildSegments(lines, 40);
+    const { segments, total }: { segments: Array<Segment>; total: number } = buildSegments(lines, 40, OLD_GAP);
 
     expect(segments.map((item: Segment): Array<number> => [item.from, item.to])).toEqual([[1, 2], [4, 4], [5, 5]]);
     expect(segments[0].start).toBeCloseTo(4);      // 不早于前一句不要的话结束的地方

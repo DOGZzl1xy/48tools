@@ -1,4 +1,4 @@
-import { buildSegments, toOut } from './highlightCut';
+import { buildSegments, toOut, OLD_GAP } from './highlightCut';
 import { plainTitle, stageCoverLines, stagePostTitle } from './highlightStage';
 import { postTitle } from './highlightTime';
 import type { StageInfo } from './highlightStageAss';
@@ -11,11 +11,11 @@ import type { CaptionLine, ClipDraft, ClipScript, Highlight, Segment } from './h
 export const MAX_POINTS: number = 3;      // 封面上的亮点、公演封面的大字都是最多三行
 export const POINT_LENGTH: number = 24;
 
-/* 成片由这一段里的哪几截拼成（字幕的字可以改，留不留、时间不变，所以每次算出来都一样） */
-export function draftSegments(draft: Pick<ClipDraft, 'lines' | 'length' | 'whole'>): { segments: Array<Segment>; total: number } {
+/* 成片由这一段里的哪几截拼成（字幕的字可以改，留不留、时间、隔多久才剪都不变，所以每次算出来都一样） */
+export function draftSegments(draft: Pick<ClipDraft, 'lines' | 'length' | 'whole' | 'gap'>): { segments: Array<Segment>; total: number } {
   return draft.whole
     ? { segments: [{ from: 0, to: -1, start: 0, end: draft.length, out: 0 }], total: draft.length }
-    : buildSegments(draft.lines, draft.length);
+    : buildSegments(draft.lines, draft.length, draft.gap ?? OLD_GAP);
 }
 
 /* 成片里的时间 → 这一段里的时间（toOut 反过来） */
@@ -45,6 +45,7 @@ export interface DraftInput {
   script: ClipScript;
   lines: Array<CaptionLine>;
   timing: string;
+  gap?: number;             // 留下的两句之间隔多久以内不剪（整段保留的没有）
   whole: boolean;
   frames: Array<number>;
   pictures?: Array<string>; // 别的封面候选（电台封面库的照片）
@@ -68,6 +69,7 @@ export function newDraft(highlight: Pick<Highlight, 'title' | 'reason' | 'coverT
     length: input.window.length,
     ...(input.whole ? { whole: true } : {}),
     lines: input.lines,
+    ...(input.gap === undefined ? {} : { gap: input.gap }),
     timing: input.timing,
     titles: script.titles && script.titles.length > 0 ? script.titles : [script.title],
     more: script.more ?? [],

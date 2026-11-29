@@ -4,11 +4,19 @@ import type { CaptionLine, Segment } from './highlightTypes';
  * 录播自动切片里的「剪」：模型给出逐句字幕和每句留不留，这里算出成片由原片的哪几段拼成。
  *   1. tidyLines：整理模型给的句子（时间不合理的去掉、按时间排好、相邻的不重叠）
  *   2. （每句的时间在 ./highlightAlign 里用声音对准）
- *   3. buildSegments：留下来的句子拼成几段，中间的沉默和不要的句子剪掉
+ *   3. joinNearby：留下的两句离得近（JOIN_GAP 以内）就把中间的也留下，不在中间剪一刀
+ *      buildSegments：留下来的句子拼成几段，隔得远的地方才剪掉
  *   4. toOut：片段里的时间 → 成片里的时间
  * 都是纯计算，方便测试。
  */
-const MAX_GAP: number = 2;        // 留下的两句之间空得比这久，就把中间剪掉
+/**
+ * 留下的两句之间隔多久以内不剪（用户 2026-11-29 定的：只差十几秒的连在一起，中间短暂的跳跃很影响观感，隔得远才剪）。
+ * 中间不管是沉默、笑声，还是模型说不要的话，都留着。
+ * 2026-11-29 以前是 2 秒（OLD_GAP），而且不要的句子一律剪掉；那时写好的草稿没有记这个数，还按 2 秒算，
+ * 这样做好的切片和它的草稿对得上（见 ./highlightDraft 的 draftSegments）。
+ */
+export const JOIN_GAP: number = 20;
+export const OLD_GAP: number = 2;
 const PAD_BEFORE: number = 0.3;   // 每一段开头多留一点，免得第一个字被切掉
 const PAD_AFTER: number = 0.45;
 const TAIL: number = 2.5;         // 最后一句说完多留一会儿（笑声、反应）
@@ -36,11 +44,35 @@ export function tidyLines(lines: Array<CaptionLine>, clipLength: number): Array<
 }
 
 /**
+ * 留下的两句离得近就把中间的句子也留下（keep 改成 true，字幕照样显示），这样成片在这里是连着的。
+ * 「离得近」是前一句留下的说完到后一句留下的开始不超过 gap 秒；开头、结尾不要的句子不动。
+ * @param { Array<CaptionLine> } lines - 已经按时间排好的句子
+ * @param { number } [gap]
+ */
+export function joinNearby(lines: Array<CaptionLine>, gap: number = JOIN_GAP): Array<CaptionLine> {
+  const joined: Set<number> = new Set();
+  let prev: number = -1; // 上一句留下的
+
+  lines.forEach((line: CaptionLine, index: number): void => {
+    if (!line.keep) return;
+
+    if (prev >= 0 && line.start - lines[prev].end <= gap) {
+      for (let between: number = prev + 1; between < index; between++) joined.add(between);
+    }
+
+    prev = index;
+  });
+
+  return joined.size === 0 ? lines : lines.map((line: CaptionLine, index: number): CaptionLine => (joined.has(index) ? { ...line, keep: true } : line));
+}
+
+/**
  * 留下来的句子拼成几段
  * @param { Array<CaptionLine> } lines - 已经按时间排好的句子
  * @param { number } clipLength - 片段的长度（秒）
+ * @param { number } [gap] - 挨着的两句留下的之间空得比这久，就把中间剪掉
  */
-export function buildSegments(lines: Array<CaptionLine>, clipLength: number): { segments: Array<Segment>; total: number } {
+export function buildSegments(lines: Array<CaptionLine>, clipLength: number, gap: number = JOIN_GAP): { segments: Array<Segment>; total: number } {
   const groups: Array<{ from: number; to: number }> = [];
 
   lines.forEach((line: CaptionLine, index: number): void => {
@@ -49,7 +81,7 @@ export function buildSegments(lines: Array<CaptionLine>, clipLength: number): { 
     const last: { from: number; to: number } | undefined = groups[groups.length - 1];
     const prev: CaptionLine | undefined = lines[index - 1];
 
-    if (last && prev?.keep && line.start - prev.end <= MAX_GAP) {
+    if (last && prev?.keep && line.start - prev.end <= gap) {
       last.to = index;
     } else {
       groups.push({ from: index, to: index });
