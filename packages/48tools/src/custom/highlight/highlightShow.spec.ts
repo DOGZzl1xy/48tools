@@ -193,4 +193,22 @@ describe('存到文件夹里', (): void => {
     expect(text).toContain('    备选：【成员甲】备选');
     expect(text).toContain('没切的爆点：\r\n    05:00 ~ 06:20 二（8 分）二的说明\r\n    11:40 ~ 13:00 四（8 分）四的说明（没做成：剪完太短）');
   });
+
+  test('争议内容：清单里一直带着，切片说明里做好的、没切的都标出来', (): void => {
+    const hot: Highlight = found('一', 100, 9, { dispute: true });
+    const other: Highlight = found('二', 300, 8, { dispute: true });
+    let info: ShowInfo = infoOf([hot, other, found('三', 500)], [0]);
+
+    expect(info.items.map((item: ShowItem): boolean | undefined => item.dispute)).toEqual([true, true, undefined]);
+    expect(info.items[0]).toMatchObject({ recommended: true, cut: true }); // 只是标出来，推荐不推荐照旧
+    expect(editItem(info.items[0], { title: '改了' }).dispute).toBe(true);
+
+    info = withResult(info, hot, clip(1, 105));
+
+    const text: string = showText(info);
+
+    expect(text).toContain('    简介。\r\n    【争议内容】\r\n');
+    expect(text).toContain('    05:00 ~ 06:20 【争议内容】二（8 分）二的说明\r\n');
+    expect(text).toContain('    08:20 ~ 09:40 三（8 分）三的说明');
+  });
 });

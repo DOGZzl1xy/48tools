@@ -17,6 +17,7 @@ export interface Highlight {
   quote: string;
   reason: string;
   score: number; // 1 ~ 10
+  dispute?: boolean; // 争议内容：谈政治、直白地攻击别的队伍这样一大群人的（模型找爆点时标的，见 ./highlightDispute）；没有就没有这一项
   edited?: boolean; // 标题或说明被挑片的人改过（./highlightShow）：写字幕时以改过的为准
   coverTitle?: string; // 挑片的人自己取的标题：画面、封面、文件名照它写，发布用的标题（.txt）还是 Gemini 起（用户 2026-11-24 定的）
   first?: string; // 开头、结尾的原话：只有走 agy 时才要（它说的时间不准，用原话到本地识别的结果里找时间，见 ./highlightQuotes）

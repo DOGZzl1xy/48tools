@@ -28,6 +28,9 @@ ${ heat.join('\n') }
 </弹幕热度>` : '' }`;
 }
 
+/* 合规检查（用户 2026-11-29 要的）：容易引起争议的片段可以进候选名单，但要标出来 */
+const DISPUTE_RULE: string = '- dispute：这个片段谈论政治、时事这类敏感话题，或者直白地攻击、贬低别的队伍、别的团体、某一群粉丝这样一大群人时写 true，否则写 false。阴阳怪气、玩梗和只针对某一个人的吐槽不算。它只是给挑片的人的提醒，这样的片段照样选、照样打分。';
+
 function quotesRule(quotes: boolean): string {
   return quotes ? '\n- first、last：片段第一句话和最后一句话的原话，逐字写，各 8 到 25 个字（程序用它们在录音里定位）。' : '';
 }
@@ -41,7 +44,8 @@ function find({ meta, window, danmuText, heat, quotes, knowledge }: FindPromptIn
 - cover：写在封面上的一句话，10 个字以内。
 - quote：片段里最有代表性的一句原话。
 - reason：用一两句话说明这个片段讲了什么。
-- score：1 到 10 的分数，越精彩越高，可以用半分。${ quotesRule(quotes) }
+- score：1 到 10 的分数，越精彩越高，可以用半分。
+${ DISPUTE_RULE }${ quotesRule(quotes) }
 给出 3 到 6 个，按 score 从高到低，片段之间不要重叠；没有就少给。
 summary 用两三句话概括这段直播的内容。
 ${ danmuBlock(danmuText, heat) }${ knowledge }`;
@@ -62,7 +66,8 @@ function stageFind({ window, danmuText, heat, quotes, knowledge, stage }: StageF
 - quote：片段里有代表性的一句话或歌词。
 - reason：用一两句话说明这个片段的内容。
 - score：1 到 10 的分数，越精彩越高，可以用半分。
-- reaction：mistake 写观众开始有反应的那条弹幕前面的时间，从下面「弹幕」里原样抄（MM:SS）；mc、song，或者没有弹幕时写空字符串。${ quotesRule(quotes) }
+- reaction：mistake 写观众开始有反应的那条弹幕前面的时间，从下面「弹幕」里原样抄（MM:SS）；mc、song，或者没有弹幕时写空字符串。
+${ DISPUTE_RULE }${ quotesRule(quotes) }
 给出 3 到 8 个，按 score 从高到低，片段之间不要重叠；没有就少给。
 summary 用两三句话概括这段公演在做什么。
 ${ danmuBlock(danmuText, heat) }${ knowledge }`;

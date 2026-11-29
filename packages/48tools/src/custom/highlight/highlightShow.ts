@@ -3,6 +3,7 @@ import { promises as fsP } from 'node:fs';
 import * as path from 'node:path';
 import { clock } from './highlightTime';
 import { lookOf } from './highlightDraft';
+import { DISPUTE_TAG } from './highlightDispute';
 import type { ClipDraft, Highlight } from './highlightTypes';
 import type { StageInfo } from './highlightStageAss';
 import type { ClipResult, HighlightJob } from './highlightPipeline';
@@ -148,36 +149,37 @@ export function readShowInfoSync(dir: string): ShowInfo | undefined {
   }
 }
 
-/* 一个切片在切片说明里的几行 */
-export function clipInfoLines(clip: ShowClip): Array<string> {
+/* 一个切片在切片说明里的几行；dispute：这个爆点标了争议内容（./highlightDispute） */
+export function clipInfoLines(clip: ShowClip, dispute?: boolean): Array<string> {
   return [
     `${ String(clip.index).padStart(2, '0') }. ${ clip.postTitle }（${ clock(clip.start) } ~ ${ clock(clip.end) }，${
       Math.round(clip.duration) } 秒，${ clip.score } 分）`,
     ...clip.otherTitles.map((title: string): string => `    备选：${ title }`),
     `    ${ clip.description }`,
+    ...(dispute ? [`    【${ DISPUTE_TAG }】`] : []),
     ''
   ];
 }
 
 /* 没切的爆点在切片说明里的一行 */
-export function candidateLine(item: Pick<ShowItem, 'start' | 'end' | 'title' | 'score' | 'reason' | 'problem'>): string {
-  return `    ${ clock(item.start) } ~ ${ clock(item.end) } ${ item.title }（${ item.score } 分）${ item.reason }${ item.problem ? `（没做成：${ item.problem }）` : '' }`;
+export function candidateLine(item: Pick<ShowItem, 'start' | 'end' | 'title' | 'score' | 'reason' | 'problem' | 'dispute'>): string {
+  return `    ${ clock(item.start) } ~ ${ clock(item.end) } ${ item.dispute ? `【${ DISPUTE_TAG }】` : '' }${ item.title }（${ item.score } 分）${ item.reason }${ item.problem ? `（没做成：${ item.problem }）` : '' }`;
 }
 
 /* 切片说明：照清单写，每次改了清单都重写 */
 export function showText(info: ShowInfo): string {
-  const clips: Array<ShowClip> = info.items
-    .flatMap((item: ShowItem): Array<ShowClip> => (item.clip ? [item.clip] : []))
-    .sort((a: ShowClip, b: ShowClip): number => a.index - b.index);
+  const made: Array<ShowItem & { clip: ShowClip }> = info.items
+    .filter((item: ShowItem): item is ShowItem & { clip: ShowClip } => !!item.clip)
+    .sort((a: { clip: ShowClip }, b: { clip: ShowClip }): number => a.clip.index - b.clip.index);
   const others: Array<ShowItem> = info.items.filter((item: ShowItem): boolean => !item.clip);
 
   return [
     `${ info.member }「${ info.title }」${ info.date }`,
-    `录播长度 ${ clock(info.duration) }，找到 ${ info.items.length } 个爆点，做了 ${ clips.length } 个切片（模型 ${ info.model }）`,
+    `录播长度 ${ clock(info.duration) }，找到 ${ info.items.length } 个爆点，做了 ${ made.length } 个切片（模型 ${ info.model }）`,
     '',
     ...info.summaries.map((text: string, order: number): string => `第 ${ order + 1 } 段：${ text }`),
     '',
-    ...clips.flatMap(clipInfoLines),
+    ...made.flatMap((item: ShowItem & { clip: ShowClip }): Array<string> => clipInfoLines(item.clip, item.dispute)),
     ...(info.notes.length > 0 ? ['找爆点时没用上的：', ...info.notes] : []),
     ...(others.length > 0 ? ['没切的爆点：', ...others.map(candidateLine)] : []),
     ''

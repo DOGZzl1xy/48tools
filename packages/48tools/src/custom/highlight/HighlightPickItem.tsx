@@ -13,6 +13,7 @@ import {
 } from '@ant-design/icons';
 import { clock } from './highlightTime';
 import { basisOf } from './highlightDraft';
+import { DISPUTE_TAG } from './highlightDispute';
 import { isRestyled, readyToRender, type ShowInfo, type ShowItem } from './highlightShow';
 import { useDraftField, type DraftField } from './useDraftField';
 import DraftPanel, { TITLE_MAX } from './DraftPanel';
@@ -20,6 +21,7 @@ import type { ClipDraft, StageKind } from './highlightTypes';
 
 /**
  * 切片页面（./HighlightsPage）里的一个爆点：切不切的开关，标题和说明直接点进去改（停一会儿、离开输入框时自动存），
+ * 模型标了争议内容的（./highlightDispute）有红色的「争议内容」，
  * 写好了标题的下面是定标题的一块（./DraftPanel），做好的切片显示编号和发布用的标题。右键有菜单：切不切、在 Explorer 中显示做好的切片、播放、复制标题、恢复原来的文字。
  */
 const kindText: Record<StageKind, string> = { mc: 'MC', song: '唱歌', mistake: '失误' };
@@ -144,6 +146,7 @@ function HighlightPickItem(props: HighlightPickItemProps): ReactElement {
             <div className="picks-tags">
               { item.kind ? <Tag className="mr-0">{ kindText[item.kind] }</Tag> : null }
               { item.recommended ? <Tag className="mr-0" color="processing">推荐</Tag> : null }
+              { item.dispute ? <Tag className="mr-0" color="error">{ DISPUTE_TAG }</Tag> : null }
               <span className="picks-meta">{ item.score } 分</span>
               <span className="picks-meta">{ clock(item.start) } ~ { clock(item.end) }</span>
               <span className="picks-meta">{ lengthText(item.end - item.start) }</span>

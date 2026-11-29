@@ -306,9 +306,10 @@ export function stageFindRequest(
               song: { type: 'STRING' },
               singers: { type: 'ARRAY', items: { type: 'STRING' } },
               reaction: { type: 'STRING' },
+              dispute: { type: 'BOOLEAN' },
               ...(quotes ? { first: { type: 'STRING' }, last: { type: 'STRING' } } : {})
             },
-            required: ['kind', 'start', 'end', 'title', 'cover', 'quote', 'reason', 'score', 'reaction', ...(quotes ? ['first', 'last'] : [])]
+            required: ['kind', 'start', 'end', 'title', 'cover', 'quote', 'reason', 'score', 'reaction', 'dispute', ...(quotes ? ['first', 'last'] : [])]
           }
         }
       },

@@ -2,6 +2,7 @@ import { pack } from '../sync/packRegistry';
 import { normalizeBaseUrl, httpErrorText } from '../transcribe/transcribeApi';
 import { clock, toSeconds, cleanPeople, danmuHeat, isGiftDanmu } from './highlightTime';
 import { agyJson, agyDefaults, AgyStopped, AgyRefused } from './highlightAgy';
+import { readDispute } from './highlightDispute';
 import type { AudioWindow, CaptionLine, ClipScript, DanmuLine, Highlight } from './highlightTypes';
 import type { StageInfo } from './highlightStageAss';
 import type { LiveMeta } from './highlightPromptTypes';
@@ -271,9 +272,10 @@ export function findRequest(
               quote: { type: 'STRING' },
               reason: { type: 'STRING' },
               score: { type: 'NUMBER' },
+              dispute: { type: 'BOOLEAN' },
               ...(quotes ? { first: { type: 'STRING' }, last: { type: 'STRING' } } : {})
             },
-            required: ['start', 'end', 'title', 'cover', 'quote', 'reason', 'score', ...(quotes ? ['first', 'last'] : [])]
+            required: ['start', 'end', 'title', 'cover', 'quote', 'reason', 'score', 'dispute', ...(quotes ? ['first', 'last'] : [])]
           }
         }
       },
@@ -294,6 +296,7 @@ export function readFound(data: any, window: AudioWindow): { summary: string; hi
       quote: String(item?.quote ?? '').trim(),
       reason: String(item?.reason ?? '').trim(),
       score: Number(item?.score) || 0,
+      ...(readDispute(item?.dispute) ? { dispute: true } : {}),
       ...(item?.first ? { first: String(item.first).trim() } : {}),
       ...(item?.last ? { last: String(item.last).trim() } : {}),
       // 公演切片才有（./highlightStage 的 stageFindRequest）
