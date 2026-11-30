@@ -11,7 +11,7 @@
  *   - 用的是测试窗口自己的一份数据（%APPDATA%\Electron），不是平时用的 48tools 的数据；
  *     里面没有登录、没有关注成员时，房间相关的检查会标成「跳过」
  *   - 只看不改：不保存任何设置，不开始下载，不调用语音转文字的接口
- *   - 配置了在线状态服务时，测试窗口会去取成员的在线状态（只读），不会增删服务端的名单
+ *   - 配置了在线状态服务时，测试窗口会去取成员的在线状态（只读），不会增删服务端的名单；舆情监测也照常拉（只读），不弹系统通知
  *   - 测试窗口也会按设置自动开始「自动抓取」；测试用的那份数据里配置了成员的话，检查期间可能会开始录制
  */
 import { createRequire } from 'node:module';
@@ -160,6 +160,13 @@ try {
   check('公演排期：最近演完的场次列出来了', (await win.locator('.gongyan-list').last().locator('.gongyan-row').count()) > 0);
   check('公演排期：接下来的每一场都有开关', (await win.locator('.gongyan-list').first().locator('.gongyan-row').count())
     === (await win.locator('.gongyan-list').first().locator('.ant-switch').count()));
+
+  // 舆情监测：没配置服务时页面上写着没启用，配置了就有「刷新」和事件清单。只看不点（接口只读，测试窗口不弹系统通知）
+  await go('#/48/Opinion', 'opinion', 2500);
+  check('舆情监测：侧边栏有入口，页面能打开', (await win.locator('.shell-nav .shell-item.is-active', { hasText: '舆情监测' }).count()) === 1
+    && (await win.locator('.opinion').count()) === 1);
+  check('舆情监测：配置了服务就有「刷新」，没配置就写着没启用', (await win.locator('.opinion-refresh').count()) === 1
+    || (await win.locator('.opinion-unconfigured', { hasText: '没有启用' }).count()) === 1);
   await go('#/48/Pocket48Record', 'record-again', 2000); // 回到录播下载，下面检查自动切片
 
   // 自动切片：只打开对话框看一眼就取消，不开始任务。列表里可能全是电台（没有这一项），所以多试几行

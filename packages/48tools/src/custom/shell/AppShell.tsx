@@ -33,8 +33,10 @@ import { useProxyState, proxyStateText } from '../pocket48Proxy/useProxyState';
 import type { ProxyState } from '../pocket48Api/apiErrorText';
 import RoomUnreadBadge from '../room/RoomUnreadBadge';
 import HighlightsBadge from '../highlight/HighlightsBadge';
+import OpinionBadge from '../opinion/OpinionBadge';
 import { startUnreadWatcher } from '../room/unreadWatcher';
 import { startPresenceWatcher } from '../room/presenceWatcher';
+import { startOpinionWatcher } from '../opinion/opinionWatcher';
 import { startPackSync } from '../sync/packSync';
 import { autoStartAutoGrab } from '../live/autoGrabRunner';
 import { resumeReplayGrabs } from '../live/replayGrab';
@@ -46,6 +48,7 @@ import { purgeOldAudio } from '../transcribe/transcriptCache';
  * 原来要先回首页再进别的功能，现在可以直接在侧边栏切换；Ctrl+K 可以搜索功能，Ctrl+B 收起 / 展开侧边栏。
  * 页面本身不用改，仍然由原来的路由渲染。
  * 关注成员的房间新消息也在这里启动后台检查（custom/room/unreadWatcher），「房间消息」上显示未读总数。
+ * 舆情监测也在这里启动（custom/opinion/opinionWatcher），「舆情监测」上显示还没看的提醒有几件。
  * 程序启动后还会在这里：自动开始「自动抓取」（custom/live/autoGrabRunner，运行时「直播抓取」上有一个绿点）、
  * 清理 6 个月以前存下来的语音文件（custom/transcribe/transcriptCache）。
  * 接入点：src/index.tsx 用 <AppShell> 包住 <Routers />。
@@ -53,6 +56,7 @@ import { purgeOldAudio } from '../transcribe/transcriptCache';
 const CLOSED_GROUPS_KEY: string = 'SHELL_CLOSED_GROUPS';
 const ROOM_NAV_KEY: string = '48-room-message';
 const HIGHLIGHTS_NAV_KEY: string = '48-highlights';
+const OPINION_NAV_KEY: string = '48-opinion';
 const LIVE_NAV_KEY: string = 'pocket48-live';
 const AUTO_GRAB_DELAY: number = 6_000;   // 启动后等几秒再开始自动抓取（等登录状态、代理、数据库准备好）
 const AUDIO_PURGE_DELAY: number = 30_000;
@@ -98,6 +102,7 @@ function NavLinkItem(props: { item: ShellNavItem; active: boolean; collapsed: bo
       <span className="shell-item-label">{ item.label }</span>
       { item.key === ROOM_NAV_KEY ? <RoomUnreadBadge /> : null }
       { item.key === HIGHLIGHTS_NAV_KEY ? <HighlightsBadge /> : null }
+      { item.key === OPINION_NAV_KEY ? <OpinionBadge /> : null }
       { item.key === LIVE_NAV_KEY && grabbing ? <span className="shell-item-live" title="自动抓取运行中" /> : null }
     </Link>
   );
@@ -165,6 +170,7 @@ function AppShell(props: Required<PropsWithChildren>): ReactElement {
   // 后台检查关注成员的房间有没有新消息（只启动一次，程序开着就一直检查）
   useEffect(startUnreadWatcher, []);
   useEffect(startPresenceWatcher, []);
+  useEffect(startOpinionWatcher, []); // 舆情监测（custom/opinion）：每 30 分钟拉一次，「舆情监测」上显示还没看的提醒有几件
   useEffect(startPackSync, []); // 个性化设置同步（custom/sync）：先装上本机存的那一版，再看服务器上有没有新的
 
   // 启动后：自动开始自动抓取（设置里可以关），清理很久以前存的语音文件

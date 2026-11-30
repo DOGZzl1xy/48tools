@@ -10,6 +10,7 @@ import InVideo from './Live48/InVideo/InVideo';
 import HighlightsPage from '../../custom/highlight/HighlightsPage'; // 录播切片：挑爆点
 import GongyanPage from '../../custom/bilibili/GongyanPage'; // 公演排期：哪些公演要切
 import RoomPage from '../../custom/room/RoomPage'; // 聊天风格的新房间页，原版是 ./RoomMessage/loader
+import OpinionPage from '../../custom/opinion/OpinionPage'; // 舆情监测：成员在房间里说的话里判出来的事
 import Voice from './Voice/Voice';
 import Friends from './Friends/Friends';
 import QingchunshikeDynamic from './Qingchunshike/loader';
@@ -25,6 +26,7 @@ function Index(props: {}): ReactElement | null {
     { path: 'RoomMessage', element: <RoomPage /> },
     { path: 'Highlights', element: <HighlightsPage /> },
     { path: 'Gongyan', element: <GongyanPage /> },
+    { path: 'Opinion', element: <OpinionPage /> },
     { path: 'Voice', element: <Voice /> },
     { path: 'Friends', element: <Friends /> },
     { path: 'Qingchunshike', element: <QingchunshikeDynamic /> }

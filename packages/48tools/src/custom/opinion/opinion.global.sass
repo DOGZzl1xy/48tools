@@ -1,0 +1,443 @@
+// 「舆情监测」页面（custom/opinion/OpinionPage）的样式，颜色变量来自 custom/shell/AppShell（--shell-*）和主题色（--accent*）。
+// 左右两栏的尺寸、选中和悬停的样子和房间消息（custom/room/room.global.sass）、切片页面一致；
+// 标题栏、队伍标签、消息气泡直接用房间消息的类（.room-chat-header、.room-team、.room-bubble……）。
+// 严重度用主题色的深浅表示（越严重越实），红色只留给「没拉成」这类状态。
+
+// 贴满整个内容面板（和 .room 一样绝对定位，不占面板的滚动高度）
+.opinion
+  position: absolute
+  inset: 0
+  display: flex
+  min-height: 420px
+  overflow: hidden
+
+// ---------- 左边：服务的状况、事件 ----------
+.opinion-side
+  display: flex
+  flex: none
+  flex-direction: column
+  width: 336px
+  padding: 12px 8px 0
+  border-right: 1px solid var(--shell-border)
+  background: var(--shell-bg)
+
+.opinion-side-top
+  display: flex
+  flex: none
+  align-items: center
+  justify-content: space-between
+  height: 32px
+  padding-left: 8px
+
+  b
+    font-size: 15px
+    font-weight: 600
+
+  button:disabled
+    cursor: default
+
+// 服务现在怎么样：前面的小点和左下角的代理状态一样（绿 = 正常，红 = 出了问题）
+.opinion-status
+  display: flex
+  flex: none
+  align-items: center
+  gap: 7px
+  margin: 2px 8px 0
+  color: var(--shell-text-tertiary)
+  font-size: 12px
+  font-variant-numeric: tabular-nums
+  cursor: default
+
+  i
+    flex: none
+    width: 7px
+    height: 7px
+    border-radius: 50%
+    background: var(--shell-success)
+
+  span
+    overflow: hidden
+    text-overflow: ellipsis
+    white-space: nowrap
+
+  &.is-down i
+    background: var(--shell-danger)
+
+// 鼠标放到状态上：一行一条
+.opinion-tip
+  display: flex
+  flex-direction: column
+  gap: 2px
+  font-size: 12.5px
+
+.opinion-error
+  flex: none
+  margin: 10px 8px 0
+  padding: 9px 11px
+  border-radius: 10px
+  background: color-mix(in srgb, var(--shell-danger) 9%, transparent)
+  color: var(--shell-danger)
+  font-size: 12.5px
+  line-height: 1.6
+
+  small
+    display: block
+    margin-top: 2px
+    color: var(--shell-text-secondary)
+    font-size: 12px
+    font-variant-numeric: tabular-nums
+
+  .ant-btn
+    margin-left: 8px
+
+.opinion-side .room-side-list
+  margin-top: 2px
+  padding-bottom: 8px
+
+.opinion-side .room-side-title span
+  font-weight: 400
+
+.opinion-item
+  display: flex
+  align-items: flex-start
+  gap: 10px
+  width: 100%
+  padding: 9px 8px
+  border: 0
+  border-radius: 10px
+  background: transparent
+  color: var(--shell-text)
+  font: inherit
+  text-align: left
+  cursor: pointer
+  transition: background-color .12s
+
+  &:hover
+    background: var(--shell-hover)
+
+  &:focus-visible
+    outline: 2px solid var(--shell-primary)
+    outline-offset: -2px
+
+  &.is-active
+    background: var(--shell-active-bg)
+
+    b
+      color: var(--accent-text, var(--shell-primary))
+
+  // 已了结的：淡一点
+  &.is-ended:not(.is-active)
+    .opinion-tile
+      opacity: .6
+
+    b
+      color: var(--shell-text-secondary)
+      font-weight: 500
+
+.opinion-item-text
+  display: flex
+  flex: 1
+  flex-direction: column
+  gap: 2px
+  min-width: 0
+
+.opinion-item-head
+  display: flex
+  align-items: center
+  gap: 6px
+  min-width: 0
+
+  b
+    min-width: 0
+    overflow: hidden
+    font-size: 14px
+    font-weight: 600
+    text-overflow: ellipsis
+    white-space: nowrap
+
+  time
+    flex: none
+    margin-left: auto
+    padding-left: 4px
+    color: var(--shell-text-tertiary)
+    font-size: 11.5px
+    font-variant-numeric: tabular-nums
+
+// 类型 + 最新进展，最多两行
+.opinion-item-summary
+  display: -webkit-box
+  overflow: hidden
+  color: var(--shell-text-secondary)
+  font-size: 12.5px
+  line-height: 1.55
+  -webkit-box-orient: vertical
+  -webkit-line-clamp: 2
+
+  em
+    margin-right: 6px
+    color: var(--shell-text)
+    font-style: normal
+    font-weight: 500
+
+// 严重度的方块（放在房间消息里头像的位置）
+.opinion-tile
+  position: relative
+  display: inline-flex
+  flex: none
+  align-items: center
+  justify-content: center
+  width: 36px
+  height: 36px
+  margin-top: 1px
+  border-radius: 10px
+  background: var(--shell-hover)
+  color: var(--shell-text-secondary)
+  font-size: 16px
+  font-weight: 700
+  font-variant-numeric: tabular-nums
+  line-height: 1
+
+  &.is-3
+    background: color-mix(in srgb, var(--accent, var(--shell-primary)) 16%, var(--shell-surface))
+    color: var(--accent-text, var(--shell-primary))
+
+  &.is-4
+    background: color-mix(in srgb, var(--accent, var(--shell-primary)) 42%, var(--shell-surface))
+    color: var(--accent-text, var(--shell-primary))
+
+  &.is-5
+    background: var(--accent, var(--shell-primary))
+    color: var(--accent-on, #fff)
+
+// 刚提醒过、还没看的：方块右上角一个点（和头像上的未读气泡一个位置）
+.opinion-fresh
+  position: absolute
+  top: -3px
+  right: -3px
+  width: 10px
+  height: 10px
+  border: 2px solid var(--shell-bg)
+  border-radius: 50%
+  background: var(--shell-primary)
+
+.opinion-item.is-active .opinion-fresh
+  border-color: var(--shell-active-bg)
+
+.opinion-minor
+  display: flex
+  flex: none
+  align-items: center
+  gap: 8px
+  height: 44px
+  margin: 0 -8px
+  padding: 0 16px
+  border-top: 1px solid var(--shell-border)
+  color: var(--shell-text-secondary)
+  font-size: 12.5px
+  cursor: pointer
+
+// ---------- 右边：选中的那一件 ----------
+.opinion-center
+  display: flex
+  flex: 1
+  flex-direction: column
+  align-items: center
+  justify-content: center
+  color: var(--shell-text-tertiary)
+  font-size: 13px
+
+.opinion-unconfigured
+  padding: 0 32px
+
+  b
+    color: var(--shell-text)
+    font-size: 16px
+    font-weight: 600
+
+  p
+    max-width: 460px
+    margin: 8px 0 0
+    line-height: 1.7
+    text-align: center
+
+// 标题栏里的严重度方块小一号；好几位成员时名字可以换行
+.room-chat-header .opinion-tile
+  margin: 0 2px 0 0
+
+.room-chat-title .opinion-title-names
+  gap: 12px
+  overflow: hidden
+
+.opinion-title-member
+  display: inline-flex
+  flex: none
+  align-items: center
+  gap: 5px
+  white-space: nowrap
+
+.opinion-detail
+  max-width: 760px
+  padding: 20px 24px 28px
+
+  h3
+    margin: 26px 0 10px
+    color: var(--shell-text-tertiary)
+    font-size: 12px
+    font-weight: 600
+    letter-spacing: .6px
+
+  .opinion-error
+    display: flex
+    align-items: center
+    justify-content: space-between
+    margin: 0 0 8px
+
+// 最新进展：和首页的卡片一样的边和圆角
+.opinion-headline
+  padding: 16px 18px
+  border: 1px solid var(--shell-border)
+  border-radius: 12px
+  background: var(--shell-surface)
+
+  p
+    margin: 0
+    font-size: 15px
+    line-height: 1.7
+
+  .room-quote
+    margin: 10px 0 0
+    font-size: 13.5px
+    line-height: 1.6
+
+  small
+    display: block
+    margin-top: 12px
+    color: var(--shell-text-tertiary)
+    font-size: 12px
+    line-height: 1.6
+    font-variant-numeric: tabular-nums
+
+.opinion-sev
+  flex: none
+  padding: 0 7px
+  border-radius: 8px
+  background: var(--shell-hover)
+  color: var(--shell-text-secondary)
+  font-size: 11px
+  font-weight: 600
+  line-height: 17px
+  white-space: nowrap
+
+  &.is-3
+    background: color-mix(in srgb, var(--accent, var(--shell-primary)) 16%, var(--shell-surface))
+    color: var(--accent-text, var(--shell-primary))
+
+  &.is-4
+    background: color-mix(in srgb, var(--accent, var(--shell-primary)) 42%, var(--shell-surface))
+    color: var(--accent-text, var(--shell-primary))
+
+  &.is-5
+    background: var(--accent, var(--shell-primary))
+    color: var(--accent-on, #fff)
+
+// 时间线：左边一条线，每一条一个点；提醒过的那一条是实心的主题色
+.opinion-timeline
+  margin: 0
+  padding: 0
+  list-style: none
+
+.opinion-update
+  position: relative
+  display: flex
+  flex-direction: column
+  gap: 4px
+  padding: 0 0 16px 22px
+
+  &::before
+    position: absolute
+    top: 5px
+    left: 3px
+    box-sizing: border-box
+    width: 9px
+    height: 9px
+    border: 2px solid var(--shell-text-tertiary)
+    border-radius: 50%
+    background: var(--shell-surface)
+    content: ''
+
+  &::after
+    position: absolute
+    top: 18px
+    bottom: 0
+    left: 7px
+    width: 1px
+    background: var(--shell-border)
+    content: ''
+
+  &:last-child
+    padding-bottom: 0
+
+    &::after
+      display: none
+
+  &.is-alert::before
+    border-color: var(--shell-primary)
+    background: var(--shell-primary)
+
+.opinion-update-head
+  display: flex
+  flex-wrap: wrap
+  align-items: center
+  gap: 4px 8px
+  color: var(--shell-text-secondary)
+  font-size: 12.5px
+
+  b
+    color: var(--shell-text)
+    font-size: 13.5px
+    font-weight: 600
+
+  time
+    margin-left: auto
+    color: var(--shell-text-tertiary)
+    font-size: 12px
+    font-variant-numeric: tabular-nums
+
+.opinion-alerted
+  color: var(--accent-text, var(--shell-primary))
+  font-weight: 600
+
+.opinion-update-text
+  font-size: 13.5px
+  line-height: 1.65
+
+.opinion-update-quote
+  color: var(--shell-text-secondary)
+  font-size: 13px
+  line-height: 1.6
+  overflow-wrap: anywhere
+
+// 原话：每一段上面一条说明（用房间消息里日期那一条的样子），下面是气泡
+.opinion-segment
+  .room-day
+    margin: 6px 0 4px
+
+  & + .opinion-segment
+    margin-top: 18px
+
+  .room-message.is-first
+    margin-top: 10px
+
+// 不是文字的消息（回复、图片……）前面的小标签
+.opinion-type
+  margin-right: 6px
+  padding: 1px 6px
+  border-radius: 6px
+  background: var(--shell-surface)
+  color: var(--shell-text-secondary)
+  font-size: 11.5px
+  font-style: normal
+
+// 标题栏第二行：「进行中」后面的类型、开始时间
+.opinion-title-meta
+  margin-left: 10px

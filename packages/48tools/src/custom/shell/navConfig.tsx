@@ -23,7 +23,8 @@ import {
   HighlightOutlined as IconHighlightOutlined,
   MergeCellsOutlined as IconMergeCellsOutlined,
   CodeOutlined as IconCodeOutlined,
-  CalendarOutlined as IconCalendarOutlined
+  CalendarOutlined as IconCalendarOutlined,
+  AlertOutlined as IconAlertOutlined
 } from '@ant-design/icons';
 
 /**
@@ -81,7 +82,8 @@ export const shellNavGroups: Array<ShellNavGroup> = [
         to: '/48/RoomMessage',
         icon: <IconMessageOutlined />,
         match: /^\/48\/(Friends|Qingchunshike)/
-      }
+      },
+      { key: '48-opinion', label: '舆情监测', title: '舆情监测', to: '/48/Opinion', icon: <IconAlertOutlined /> }
     ]
   },
   {

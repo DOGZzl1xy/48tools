@@ -239,6 +239,11 @@
   background: var(--shell-success)
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--shell-success) 18%, transparent)
 
+  // 这一项背后的服务出了问题（舆情监测没拉成）
+  &.is-down
+    background: var(--shell-danger)
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--shell-danger) 18%, transparent)
+
 .shell-sidebar.is-collapsed .shell-item-live
   position: absolute
   top: 5px
