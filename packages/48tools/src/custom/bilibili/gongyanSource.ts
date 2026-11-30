@@ -13,7 +13,8 @@ import { MANIFEST } from './gongyanFiles';
  *   - 边录边写的文件里不一定写了时长，每一段的长度要整个读一遍才知道
  *   - 几段的画面参数（编码、分辨率、声音的采样率）都一样时直接拷贝着接起来（快）；不一样时（比如中途画质变了）重新编码
  *   - 接完量一下长度：比录到的短很多（某一段的结尾写坏了，ffmpeg 读到那里就不往下接了），就把每段先单独整理一遍再接；还是不对就报错
- *   - B 站一连上会先把缓存的几秒一下子发过来，所以每一段的画面其实从连上之前几秒开始，对弹幕时要算进去（partStart）
+ *   - 对弹幕：录的时候记了「这一刻写到了第几秒」的（manifest.json 每一段的 sync，highlight/highlightStageSync）按记录对；
+ *     以前录的没有记，按开始录的时间估：B 站一连上会先把缓存的几秒一下子发过来，所以每一段的画面其实从连上之前几秒开始（partStart）
  *   - 接好的 mp4 用公演名命名、留在录像文件夹里（切完不删），manifest.json 记下它和每段的长度，然后删掉 ts；
  *     重试、重切时直接用这个 mp4（用户 2026-11 定的：录像只留一个 mp4）
  * 接入点：./gongyanHighlight。
@@ -157,7 +158,7 @@ export async function prepareGongyanSource(input: GongyanSourceInput): Promise<G
   if (manifest.joined && await exists(joinedFile)) {
     const recorded: Array<RecordedPart> = manifest.parts
       .filter((part: GongyanPart): boolean => Boolean(part.duration))
-      .map((part: GongyanPart): RecordedPart => ({ start: partStart(part, part.duration!), duration: part.duration! }));
+      .map((part: GongyanPart): RecordedPart => ({ start: partStart(part, part.duration!), duration: part.duration!, sync: part.sync }));
     const lines: Array<DanmuLine> = await readDanmu(dir, manifest, recorded);
 
     onProgress({ percent: progressEnd, detail: `录像已经接好了（${ lines.length } 条弹幕）` });
@@ -179,7 +180,7 @@ export async function prepareGongyanSource(input: GongyanSourceInput): Promise<G
     const scanned: { duration: number; signature: string } = await scanPart(ffmpeg, file, signal);
 
     if (scanned.duration >= MIN_PART_SECONDS) {
-      parts.push({ file, duration: scanned.duration, signature: scanned.signature, start: partStart(part, scanned.duration) });
+      parts.push({ file, duration: scanned.duration, signature: scanned.signature, start: partStart(part, scanned.duration), sync: part.sync });
       used.push({ ...part, duration: Number(scanned.duration.toFixed(3)) });
     }
   }

@@ -4,6 +4,7 @@ import { danmuHeat, CLIP_MIN_SECONDS, CLIP_MAX_SECONDS, type ClipWindow } from '
 import type { AudioWindow, ClipScript, DanmuLine, Highlight, StageKind } from './highlightTypes';
 import { splitTitle, textWidth } from './highlightAss';
 import type { StageInfo } from './highlightStageAss';
+import { syncPosition, usableSync, type SyncSample } from './highlightStageSync';
 
 /**
  * 公演切片（B 站公演直播录下来的视频和弹幕，见 custom/bilibili）和口袋48直播切片不一样的地方：
@@ -15,7 +16,7 @@ import type { StageInfo } from './highlightStageAss';
  */
 export const STAGE_LIMITS: Record<StageKind, { min: number; max: number }> = {
   mc: { min: CLIP_MIN_SECONDS, max: CLIP_MAX_SECONDS },
-  mistake: { min: 12, max: 160 }, // 停音乐重来、救场这类，台上要聊一两分钟
+  mistake: { min: 12, max: 180 }, // 停音乐重来、救场这类，台上要聊一两分钟；按弹幕定的开头往前多留了 20 秒，最长跟着放宽（./highlightStageTiming）
   song: { min: 60, max: 480 }
 };
 
@@ -321,11 +322,13 @@ export function stageFindRequest(
 export interface RecordedPart {
   start: number;     // 开始录的时间（毫秒）
   duration: number;  // 这一段实际有多长（秒）
+  sync?: Array<SyncSample>; // 录的时候记的「这一刻写到了第几秒」（./highlightStageSync）；有的话按它对，没有才按开始录的时间估
 }
 
 /**
  * 弹幕的时间对到接起来的录像上：弹幕文件里的时间是从开始录制算的（毫秒级的秒数），录像断过的话中间有空档，
- * 接起来以后后面几段要往前挪；落在空档里的弹幕不要
+ * 接起来以后后面几段要往前挪；落在空档里的弹幕不要。
+ * 一条弹幕在这一段的第几秒：有对时记录的按记录算（画面来晚了、中途卡过都对得上），没有的按「开始录的时间」算
  * @param { Array<DanmuLine> } danmu - time 是从 startedAt 起的秒数
  * @param { number } startedAt - 开始录制的时间（毫秒）
  * @param { Array<RecordedPart> } parts - 按顺序
@@ -338,7 +341,7 @@ export function mapDanmuToParts(danmu: Array<DanmuLine>, startedAt: number, part
     let offset: number = 0;
 
     for (const part of parts) {
-      const into: number = (absolute - part.start) / 1_000;
+      const into: number = usableSync(part.sync) ? syncPosition(part.sync, absolute) : (absolute - part.start) / 1_000;
 
       if (into >= 0 && into <= part.duration) {
         out.push({ ...item, time: offset + into });

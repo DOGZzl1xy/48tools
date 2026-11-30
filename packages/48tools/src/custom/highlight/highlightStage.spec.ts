@@ -33,7 +33,8 @@ describe('公演切片：起止和长度', (): void => {
     expect(stageLengthProblem('mistake', 20)).toBeUndefined();
     expect(stageLengthProblem('mistake', 8)).toContain('至少 12 秒');
     expect(stageLengthProblem('mistake', 150)).toBeUndefined(); // 停音乐重来、救场这类要一两分钟
-    expect(stageLengthProblem('mistake', 200)).toContain('最多 160 秒');
+    expect(stageLengthProblem('mistake', 173)).toBeUndefined(); // 按弹幕定的最长 170 秒，切的时候前后再留 3 秒
+    expect(stageLengthProblem('mistake', 200)).toContain('最多 180 秒');
     expect(stageLengthProblem('song', 40)).toContain('至少 60 秒');
     expect(stageLengthProblem('song', 600)).toContain('最多 480 秒');
     expect(stageLengthProblem('mc', 30)).toContain('至少 45 秒');

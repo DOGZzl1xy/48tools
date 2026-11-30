@@ -5,6 +5,7 @@ import * as path from 'node:path';
 import { getFFmpeg } from '../../utils/utils';
 import { queueTaskStart, queueTaskProgress, queueTaskEnd } from '../downloadQueue/downloadQueue';
 import { clock } from '../highlight/highlightTime';
+import { addSync, progressSeconds, type SyncSample } from '../highlight/highlightStageSync';
 import { roomInfo, playUrl, measureClockSkew, type BiliRoomInfo } from './biliApi';
 import { BiliDanmuRecorder } from './biliDanmuRecorder';
 import { MANIFEST, recordingFolderName } from './gongyanFiles';
@@ -14,6 +15,8 @@ import { MANIFEST, recordingFolderName } from './gongyanFiles';
  * 存 ts 不存 flv：断线、点停止时最后一点数据是写了一半的，flv 写坏的结尾会让后面把几段接起来时只接上第一段，ts 不会。
  * 放在一个文件夹里，manifest.json 记下每一段是什么时候开始、结束的（切片时按它把几段接起来、对上弹幕的时间）。
  *   - 断线后房间还在直播就 3 秒后接着录（新的一段）；查了几次都不在直播了（或者点了停止）就结束
+ *   - 录的时候隔一会儿记一下「这一刻录像写到了第几秒」（每一段的 sync，highlight/highlightStageSync）：对弹幕时按它对。
+ *     只按「开始录的时间」算不准：ffmpeg 启动以后画面不一定马上来，2026-11-29 SII 那场因此弹幕整场晚了约 20 秒
  *   - 下载队列里显示录了多久、多少条弹幕；结束后调用 onDone（开始切片）
  * 接入点：./gongyanWatcher（口袋48公演开播时）。
  */
@@ -30,6 +33,7 @@ export interface GongyanPart {
   start: number;    // 开始录的时间（毫秒）
   end?: number;
   duration?: number; // 实际有多长（秒）：接成 mp4 时量出来写上（之后 ts 删掉了也能对弹幕）
+  sync?: Array<SyncSample>; // 对时记录：[本机时间（毫秒）, 这一段写到了第几秒]，录的时候记的
 }
 
 export interface GongyanManifest {
@@ -53,6 +57,7 @@ const DANMU_FILE: string = 'danmu.lrc';
 const OFFLINE_CHECKS: number = 3;          // 断了以后连着查这么多次都不在直播，才算结束
 const OFFLINE_CHECK_MS: number = 30_000;
 const RESTART_MS: number = 3_000;
+const SYNC_SAVE_MS: number = 5 * 60_000;   // 对时记录多久往 manifest.json 里存一次（第一个点马上存）
 const UA: string = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 
 const running: Map<string, () => void> = new Map(); // liveId → 停止
@@ -78,11 +83,13 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve: () => void): unknown => setTimeout(resolve, ms));
 }
 
-/* 用 ffmpeg 录一段，直到流断了或者停止；返回 ffmpeg 的最后几行输出（出错时看） */
-function recordPart(url: string, file: string, setChild: (child: ChildProcessWithoutNullStreams | null) => void): Promise<string> {
+/* 用 ffmpeg 录一段，直到流断了或者停止；返回 ffmpeg 的最后几行输出（出错时看）。onTime：每半秒报一次写到了第几秒 */
+function recordPart(
+  url: string, file: string, setChild: (child: ChildProcessWithoutNullStreams | null) => void, onTime: (seconds: number) => void
+): Promise<string> {
   return new Promise((resolve: (log: string) => void): void => {
     const child: ChildProcessWithoutNullStreams = spawn(getFFmpeg(), [
-      '-hide_banner', '-loglevel', 'error', '-nostats',
+      '-hide_banner', '-loglevel', 'error', '-nostats', '-progress', 'pipe:1',
       '-rw_timeout', '15000000', // 15 秒收不到数据就当断了
       '-user_agent', UA,
       '-headers', 'Referer: https://live.bilibili.com\r\n',
@@ -95,7 +102,11 @@ function recordPart(url: string, file: string, setChild: (child: ChildProcessWit
     setChild(child);
     children.add(child);
     child.on('exit', (): unknown => children.delete(child));
-    child.stdout.resume();
+    child.stdout.on('data', (data: Buffer): void => {
+      const seconds: number | undefined = progressSeconds(data.toString());
+
+      if (seconds !== undefined) onTime(seconds);
+    });
     child.stderr.on('data', (data: Buffer): void => {
       log.push(data.toString());
 
@@ -220,15 +231,41 @@ export function startGongyanRecording(
 
           if (url) {
             const part: GongyanPart = { file: `part-${ String(manifest.parts.length + 1).padStart(2, '0') }.ts`, start: Date.now() };
+            const sync: Array<SyncSample> = [];
+            const current: GongyanManifest = manifest;
+            let latest: SyncSample | undefined; // 最新报的进度（不一定记了）
+            let savedAt: number = 0;
+            let saving: Promise<void> = Promise.resolve();
 
             manifest.parts.push(part);
             await writeManifest(dir, manifest);
 
             const log: string = await recordPart(url, path.join(dir, part.file), (c: ChildProcessWithoutNullStreams | null): void => {
               child = c;
+            }, (seconds: number): void => {
+              const now: number = Date.now();
+
+              latest = [now, seconds];
+
+              if (!addSync(sync, now, seconds)) return;
+
+              part.sync = sync;
+
+              // 第一个点马上存（画面实际是什么时候来的，最要紧），之后几分钟存一次：程序中途被关掉也留得下
+              if (sync.length === 1 || now - savedAt >= SYNC_SAVE_MS) {
+                savedAt = now;
+                saving = saving.then((): Promise<void> => writeManifest(dir, current)).catch((): void => undefined);
+              }
             });
 
+            // 最后报的那一次也记上（最后一分钟也对得准）
+            if (latest && latest[0] > (sync.at(-1)?.[0] ?? 0) && latest[1] >= (sync.at(-1)?.[1] ?? 0)) {
+              sync.push([latest[0], Number(latest[1].toFixed(2))]);
+              part.sync = sync;
+            }
+
             part.end = Date.now();
+            await saving;
             await writeManifest(dir, manifest);
 
             if (log) console.warn('B 站公演：一段录制结束', part.file, log.slice(-300));

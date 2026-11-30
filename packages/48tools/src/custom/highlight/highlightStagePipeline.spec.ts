@@ -125,9 +125,9 @@ function videoSize(file: string): string {
     expect(mistake.postTitle).toBe(`【${ stageTeamTag('X') }】话筒没声了 | 《示例公演》 2026.11.21`);
     expect(song.points).toEqual(['《示例歌》', '甲、乙']);
     // 唱歌按伴奏定起止（18 ~ 83 秒，模型说的是 20 ~ 85 秒），前奏前 2 秒、结束后 6 秒 → 16 ~ 89 秒；
-    // 失误按弹幕：104 秒开始涨（10 秒里数到 3 秒的刷屏就算），往前 19 秒；116 秒回落，往后 6 秒；切的时候再前 1 秒、后 2 秒 → 84 ~ 124 秒
+    // 失误按弹幕：104 秒开始涨（10 秒里数到 3 秒的刷屏就算），往前 39 秒；116 秒回落，往后 6 秒；切的时候再前 1 秒、后 2 秒 → 64 ~ 124 秒
     expect(Math.abs(await mediaDuration(FFMPEG, song.video) - 73)).toBeLessThan(1.5);
-    expect(Math.abs(await mediaDuration(FFMPEG, mistake.video) - 40)).toBeLessThan(1.5);
+    expect(Math.abs(await mediaDuration(FFMPEG, mistake.video) - 60)).toBeLessThan(1.5);
     expect(song.timing).toContain('按伴奏定的起止');
     expect(mistake.timing).toContain('按弹幕的反应定的时间');
     expect(videoSize(song.video)).toBe('1920x1080');
