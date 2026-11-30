@@ -98,6 +98,7 @@
 | 个性化设置的多端同步：切片的提示词、成片和封面的排版、配色，加上几项配置（专有词汇、B 站公演录哪些队和在什么时间段查、各队的主色、发布标题里队伍怎么叫），打成一个签了名的「内容包」放在自己的服务器上（和在线状态是同一个服务），每台设备启动时同步一次、以后每 10 分钟看一眼有没有新的（只问几百字节的说明，有新的才下载）；也可以不经过服务器，直接读本机的一个文件夹。程序自带一份默认内容，没同步到时用它。内容包是会被直接运行的代码，装上之前要验 Ed25519 签名（私钥只在打包的电脑上，服务器上没有）和 SHA-256；没通过的不装，连不上服务器时用上次存在本机的。设置页「网络」里一行文字写着现在的版本、签名状态和到期时间。`node scripts/custom/buildPack.mjs` 打包并签名（签名默认管 10 年，过期只提示、不停用）。成员名单也从同一个服务取（`GET /members`，见「成员的队伍和拼音」一行）。公演录哪些队、时段、各队主色的默认值在 `basic/packConfig.ts` | `sync/packTypes.ts`、`sync/packRegistry.ts`（现在用的是哪一份）、`sync/packVerify.ts`、`sync/packSync.ts`、`sync/PackStatusRow.tsx`、`sync/memberSource.ts`（成员名单从同步服务取）、`basic/`（自带的默认内容）、`highlight/highlightPromptTypes.ts`、`highlight/highlightGraphicsTypes.ts`、`highlight/highlightAssCore.ts`、`highlight/highlightStageCore.ts`、`highlight/highlightColor.ts`、`scripts/custom/buildPack.mjs` | `shell/AppShell.tsx`（启动后 `startPackSync`）、`settings/SettingsPage.tsx`、`pocket48Proxy/pocket48Proxy.ts`（本机配置的 `packPublicKey`、`packDir`）、`highlight/highlightGemini.ts`、`highlightStage.ts`、`highlightGlossary.ts`、`glossaryFile.ts`、`highlightTheme.ts`、`highlightAss.ts`、`highlightStageAss.ts`、`highlightCover.ts`、`highlightPipeline.ts`、`bilibili/gongyanSchedule.ts`（改成从 `pack()` 取）、`services/48/jsdelivrCDN/index.ts`（`requestRoomId` 先问同步服务）、`room/memberDirectory.ts`、`jest.config.cjs`（`setupFiles`）、`.gitignore` |
 
 | 爆点清单的备份（用户 2026-11-28 要的）：清单（`爆点.json`）本来只在这一场的切片文件夹里，文件夹删了、挪了，找到过哪些爆点、挑了哪些、定了什么标题就都没了（2026-11-26 SII《48Hz》那一场就是这样没的）。挑过的清单（写过字幕或者做成过切片）每次保存时在本机再存一份一模一样的：有 `local/` 时在 `local/show-backup/`，否则在 AppData 的 `48tools-custom/show-backup/`；一场一个文件（`日期_种类_liveId.json`），再存就是覆盖。只存不读：要用时手动拷回那一场的切片文件夹、改名叫 `爆点.json`。存不上只在控制台记一笔，不影响切片；单元测试和测试窗口里不存 | `highlight/showBackup.ts` | `highlight/highlightShow.ts`（`writeShowInfo`） |
+| 录播的声音有断档时补成静音（用户 2026-11-30 发现的：沈馨一场 20 分钟的直播整场合成出来，越往后声音越提前）：主播那边网络卡的时候录播里的声音会少一截，时间戳是跳过去的，播放器照时间戳放所以听不出来；ffmpeg 取声音时却把断档挤掉、首尾接起来，每过一个断档后面的声音就提前一点（那一场 39 处断档、一共缺 8.75 秒；同一天另一场挂机的直播缺了 72 秒）。现在取声音的地方都先按时间戳把缺的补成静音（`aresample=async=1:min_hard_comp=0.04:first_pts=0`）：合成成片、写字幕和找爆点时截的音频、公演按伴奏定歌的起止。没有断档的录播加上它没有变化。草稿里记一笔（`filled`）：字幕的时间和剪辑点是照补过的声音定的，合成时声音才这样补；以前写的草稿没有这一项，还照以前那样合成，这样草稿和成片对得上（要用上就点「重新写」）。以前找好的爆点清单里的起止时间不会变 | `highlight/highlightAssCore.ts`（`AUDIO_GAP_FILTER`、`segmentFilters` 的 `fillGaps`） | `highlight/highlightPipeline.ts`（`scriptAndCut`、`findHighlights`、`writeClip`、`renderClip`）、`highlight/highlightStageCore.ts`（`stageRenderFilter`）、`highlight/highlightStageTiming.ts`（`lowBandLevels`）、`highlight/highlightDraft.ts`（`newDraft`）、`highlight/highlightTypes.ts`（`ClipDraft.filled`） |
 
 ## 原版文件里的其他小改动
 
@@ -123,7 +124,7 @@
 
 ## 测试
 
-- 单元测试：`custom/` 下的 `*.spec.ts`，在 `packages/48tools` 目录运行 `node --run test`。`CUSTOM_BASIC=true node --run test` 只测程序自带的默认内容（71 个文件，545 个测试）；本机有内容包的源文件时，不带这个环境变量会先装上它再跑，连它自己的测试一起（见 [basic/README.md](basic/README.md)）。提交前两种都要过。
+- 单元测试：`custom/` 下的 `*.spec.ts`，在 `packages/48tools` 目录运行 `node --run test`。`CUSTOM_BASIC=true node --run test` 只测程序自带的默认内容（72 个文件，550 个测试）；本机有内容包的源文件时，不带这个环境变量会先装上它再跑，连它自己的测试一起（见 [basic/README.md](basic/README.md)）。提交前两种都要过。
   其中 `highlight/highlightPipeline.spec.ts` 最后一组测试是真的把录播切片跑一遍（下载、问 Gemini、合成；也可以只下载），平时跳过，
   要跑时按那个文件开头的说明设置环境变量。
   `bilibili/gongyanSource.spec.ts`（把几段录像接起来）和 `highlight/highlightStagePipeline.spec.ts`（公演切片完整走一遍：假的 Gemini、

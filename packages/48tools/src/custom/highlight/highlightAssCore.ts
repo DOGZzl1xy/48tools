@@ -316,8 +316,29 @@ export function subtitlesFilter(file: string, fonts: FontSet): string {
   return `subtitles=${ file }${ fonts.dir ? `:fontsdir=${ fonts.dir }` : '' }`;
 }
 
-export function segmentFilters(segments: Array<Segment>, still: boolean = false): Array<string> {
+/**
+ * 录播的声音有断档时（主播那边网络卡了，少了一截；时间戳是跳过去的，播放器照时间戳放所以听不出来），按时间戳把缺的地方补成静音。
+ * 不补的话，取出来的声音是把断档挤掉、首尾接起来的：每过一个断档，后面的声音就提前一点，字幕和画面对不上。
+ * 2026-11-30 沈馨一场 20 分钟的直播有 39 处断档、一共缺 8.75 秒，整场合成出来越往后声音越提前（用户发现的）；
+ * 同一天另一场挂机的直播缺了 72 秒。没有断档的录播加上它没有变化。
+ * 取声音的地方都要加：合成（segmentFilters）、写字幕和找爆点时截的音频（./highlightPipeline）、公演按伴奏定歌的起止（./highlightStageTiming）。
+ */
+export const AUDIO_GAP_FILTER: string = 'aresample=async=1:min_hard_comp=0.04:first_pts=0';
+
+/**
+ * 每一截剪一刀、拼起来
+ * @param { boolean } fillGaps - 声音的断档补成静音（见 AUDIO_GAP_FILTER）。草稿里的时间是照补过的声音定的才能开（ClipDraft.filled），
+ *                               以前写的草稿是照没补的声音定的，还照以前那样合成，字幕和剪辑点才对得上
+ */
+export function segmentFilters(segments: Array<Segment>, still: boolean = false, fillGaps: boolean = false): Array<string> {
   const parts: Array<string> = [];
+
+  // 补好的声音分给每一截用（一个滤镜的输出只能接一个地方）
+  if (fillGaps) {
+    parts.push(segments.length === 1
+      ? `[0:a]${ AUDIO_GAP_FILTER }[g0]`
+      : `[0:a]${ AUDIO_GAP_FILTER },asplit=${ segments.length }${ segments.map((segment: Segment, index: number): string => `[g${ index }]`).join('') }`);
+  }
 
   segments.forEach((segment: Segment, index: number): void => {
     const range: string = `start=${ segment.start.toFixed(3) }:end=${ segment.end.toFixed(3) }`;
@@ -325,7 +346,7 @@ export function segmentFilters(segments: Array<Segment>, still: boolean = false)
 
     if (!still) parts.push(`[0:v]trim=${ range },setpts=PTS-STARTPTS[v${ index }]`);
 
-    parts.push(`[0:a]atrim=${ range },asetpts=PTS-STARTPTS,afade=t=in:d=0.04,afade=t=out:st=${ fadeOut }:d=0.06[a${ index }]`);
+    parts.push(`${ fillGaps ? `[g${ index }]` : '[0:a]' }atrim=${ range },asetpts=PTS-STARTPTS,afade=t=in:d=0.04,afade=t=out:st=${ fadeOut }:d=0.06[a${ index }]`);
   });
 
   if (still) {
@@ -349,9 +370,9 @@ export const LOUDNESS_FILTER: string = '[ac]loudnorm=I=-16:TP=-1.5:LRA=11,aresam
  * 合成成片的 ffmpeg 滤镜。提供 backdropInput（静态底板 PNG 的输入编号）时直接叠在底板上，否则用纯色底
  */
 export function renderFilter(
-  segments: Array<Segment>, fonts: FontSet, assFile: string = 'overlay.ass', still: boolean = false, backdropInput?: number
+  segments: Array<Segment>, fonts: FontSet, assFile: string = 'overlay.ass', still: boolean = false, backdropInput?: number, fillGaps: boolean = false
 ): string {
-  const parts: Array<string> = segmentFilters(segments, still);
+  const parts: Array<string> = segmentFilters(segments, still, fillGaps);
 
   parts.push(`[vc]fps=30,scale=${ LEFT_WIDTH }:${ H }:force_original_aspect_ratio=decrease:flags=lanczos,`
     + `pad=${ LEFT_WIDTH }:${ H }:(ow-iw)/2:(oh-ih)/2:color=0x101218,setsar=1[vs]`);

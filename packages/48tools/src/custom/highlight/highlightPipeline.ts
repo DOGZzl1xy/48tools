@@ -17,7 +17,8 @@ import { timeLinesByTokens, type TimedToken, type TokenTiming } from './highligh
 import { fixHighlightTimes } from './highlightQuotes';
 import { parseGlossary, glossaryPrompt, applyGlossary, type Glossary } from './highlightGlossary';
 import {
-  placeDanmu, buildVideoAss, renderFilter, buildTitleAss, titleStrip, retitleFilter, retitlePatchFilter, type FontSet, type Strip
+  placeDanmu, buildVideoAss, renderFilter, buildTitleAss, titleStrip, retitleFilter, retitlePatchFilter, AUDIO_GAP_FILTER,
+  type FontSet, type Strip
 } from './highlightAss';
 import type {
   AudioWindow, CaptionLine, ClipDraft, ClipScript, DanmuLine, Highlight, HighlightCount, Segment, Silence, StageKind
@@ -314,11 +315,11 @@ async function scriptAndCut(
   const audio: string = path.join(clipDir, `audio-${ key }.mp3`);
   const scriptFile: string = path.join(clipDir, `script-${ key }.json`);
 
-  // 这个片段的音频
+  // 这个片段的音频（声音的断档补成静音，这样音频里的第几秒就是这一段里的第几秒）
   report('取音频', 0);
   await runFfmpeg(job.ffmpeg, [
     '-y', '-v', 'error', '-ss', window.start.toFixed(3), '-t', window.length.toFixed(3), '-i', source,
-    '-vn', '-ac', '1', '-ar', '16000', '-b:a', '48k', audio
+    '-vn', '-af', AUDIO_GAP_FILTER, '-ac', '1', '-ar', '16000', '-b:a', '48k', audio
   ], { signal });
 
   // 逐句字幕、留不留、标题、简介、看点
@@ -519,6 +520,7 @@ async function writeClip(
     timing: cut.timing,
     gap: cut.gap,
     whole: kind !== 'mc',
+    filled: true,
     frames,
     pictures,
     frame: photos?.pick ? frames.length + Math.max(0, pictures.indexOf(photos.pick)) : 0
@@ -640,8 +642,8 @@ async function renderClip(
     '-y', '-v', 'error', '-nostats', '-progress', 'pipe:1',
     ...decode, '-ss', draft.start.toFixed(3), '-t', draft.length.toFixed(3), '-i', source, ...(context.still ?? []), ...backdropArgs,
     '-filter_complex', job.stage
-      ? stageRenderFilter(segments, fonts, 'overlay.ass', backdropInput)
-      : renderFilter(segments, fonts, 'overlay.ass', Boolean(context.still), backdropInput),
+      ? stageRenderFilter(segments, fonts, 'overlay.ass', backdropInput, draft.filled === true)
+      : renderFilter(segments, fonts, 'overlay.ass', Boolean(context.still), backdropInput, draft.filled === true),
     '-map', '[vout]', '-map', '[aout]', ...encode,
     '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-movflags', '+faststart', 'out.mp4'
   ], 'render', {
@@ -918,7 +920,7 @@ export async function findHighlights(
 
       await runFfmpeg(job.ffmpeg, [
         '-y', '-v', 'error', '-ss', window.start.toFixed(3), '-t', window.length.toFixed(3), '-i', source,
-        '-vn', '-ac', '1', '-ar', '16000', '-b:a', '32k', audio
+        '-vn', '-af', AUDIO_GAP_FILTER, '-ac', '1', '-ar', '16000', '-b:a', '32k', audio
       ], { signal });
       const audioBase64: string = await base64Of(audio);
       const ask: (withDanmu: Array<DanmuLine>) => Promise<unknown> = (withDanmu: Array<DanmuLine>): Promise<unknown> => geminiJson<unknown>(

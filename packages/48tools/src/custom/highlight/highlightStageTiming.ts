@@ -1,5 +1,6 @@
 import { promises as fsP } from 'node:fs';
 import { runFfmpeg } from './highlightFfmpeg';
+import { AUDIO_GAP_FILTER } from './highlightAssCore';
 import { clock, isGiftDanmu, isReactionDanmu } from './highlightTime';
 import type { DanmuLine, Highlight } from './highlightTypes';
 
@@ -177,7 +178,7 @@ export async function lowBandLevels(
   try {
     await runFfmpeg(ffmpeg, [
       '-y', '-v', 'error', '-ss', from.toFixed(3), '-t', length.toFixed(3), '-i', source,
-      '-vn', '-ac', '1', '-ar', String(rate), '-af', 'highpass=f=40,lowpass=f=150,lowpass=f=150', '-f', 's16le', pcmFile
+      '-vn', '-ac', '1', '-ar', String(rate), '-af', `${ AUDIO_GAP_FILTER },highpass=f=40,lowpass=f=150,lowpass=f=150`, '-f', 's16le', pcmFile
     ], { signal });
 
     const data: Buffer = await fsP.readFile(pcmFile);

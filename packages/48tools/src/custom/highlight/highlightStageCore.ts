@@ -111,9 +111,11 @@ export interface StageVideoAssInput {
 }
 
 /* 合成公演切片的滤镜：可以传入一张另外画好的底图 */
-export function stageRenderFilter(segments: Array<Segment>, fonts: FontSet, assFile: string = 'overlay.ass', backdropInput?: number): string {
+export function stageRenderFilter(
+  segments: Array<Segment>, fonts: FontSet, assFile: string = 'overlay.ass', backdropInput?: number, fillGaps: boolean = false
+): string {
   const parts: Array<string> = [
-    ...segmentFilters(segments),
+    ...segmentFilters(segments, false, fillGaps),
     `[vc]fps=30,scale=${ STAGE_VIDEO.width }:${ STAGE_VIDEO.height }:force_original_aspect_ratio=decrease:flags=lanczos,`
       + `pad=${ STAGE_VIDEO.width }:${ STAGE_VIDEO.height }:(ow-iw)/2:(oh-ih)/2:color=${ BACKGROUND },setsar=1[vs]`
   ];

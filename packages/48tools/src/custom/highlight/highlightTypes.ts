@@ -63,6 +63,7 @@ export interface ClipDraft {
   start: number;                 // 录播里从第几秒开始、多长的一段；lines 的时间从这里算
   length: number;
   whole?: boolean;               // 公演的唱歌、失误：整段保留，没有字幕
+  filled?: boolean;              // 时间是照「断档补成静音」的声音定的（2026-11-30 起写的都是）；合成时声音也要这样补，见 ./highlightAssCore 的 AUDIO_GAP_FILTER
   lines: Array<CaptionLine>;     // 这一段里的全部句子，时间对好了；字可以改
   gap?: number;                  // 留下的两句之间隔多久以内不剪（秒）；2026-11-29 以前写的没有这一项，按那时的 2 秒算（见 ./highlightCut）
   timing: string;                // 字幕的时间是怎么定的（写在说明里）

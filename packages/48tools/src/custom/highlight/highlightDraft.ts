@@ -47,6 +47,7 @@ export interface DraftInput {
   timing: string;
   gap?: number;             // 留下的两句之间隔多久以内不剪（整段保留的没有）
   whole: boolean;
+  filled?: boolean;         // 时间是照补过断档的声音定的（ClipDraft.filled）
   frames: Array<number>;
   pictures?: Array<string>; // 别的封面候选（电台封面库的照片）
   frame: number;
@@ -68,6 +69,7 @@ export function newDraft(highlight: Pick<Highlight, 'title' | 'reason' | 'coverT
     start: input.window.start,
     length: input.window.length,
     ...(input.whole ? { whole: true } : {}),
+    ...(input.filled ? { filled: true } : {}),
     lines: input.lines,
     ...(input.gap === undefined ? {} : { gap: input.gap }),
     timing: input.timing,
