@@ -13,6 +13,7 @@ import { FormatData } from '../../pages/48/RoomMessage/utils/formatData';
 import { source, getPocket48Token } from '../../utils/snh48';
 import { readRoomCache, readRoomCacheBetween, writeRoomCache, clearRoomCache, type RoomCacheData, type RoomStream } from './roomCache';
 import { requestAllMessage } from './roomApi';
+import { chatChannelOf, type RoomChannel } from './roomChannels';
 import { sleep, readJson, writeJson } from '../common/util';
 import { noteMessages, getChannel, setChannel } from './unreadStore';
 import type { FormatCustomMessage } from '../../pages/48/types';
@@ -34,6 +35,10 @@ import type { FormatCustomMessage } from '../../pages/48/types';
  * 本地缓存（./roomCache，IndexedDB）：取到的消息会存到本机。下次打开房间时先显示本地的消息，
  * 再从最新的一批开始往回取，直到和本地的消息接上为止，所以只需要取「上次之后新发的」那部分。
  * 更早的消息仍然是往上滚动时才取，取到后也会存下来。
+ *
+ * 房间的地址以口袋的聊天频道表为准（./roomChannels）：上面第 2 步的 jump 有时给的是成员的「直播」频道，
+ * 以前查到一次就记在本机，记错了就一直只看得到开播通知。现在进房间时对一下，本机缓存记的是别的频道就清掉重新取。
+ * 表里没有的成员（已经离开、房间关闭的）照旧：本机记的 → jump。
  *
  * 未读消息数（./unreadStore）：每次房间的消息有变化，都把消息的时间交给它（reportMessages）。
  *
@@ -233,17 +238,26 @@ export function mergeItems(older: Array<RoomMessageItem>, newer: Array<RoomMessa
   return result.sort((a: RoomMessageItem, b: RoomMessageItem): number => a.raw.msgTime - b.raw.msgTime);
 }
 
-interface Channel {
-  serverId: number;
-  channelId: number;
-}
+type Channel = RoomChannel;
 
-/* 成员房间的地址（serverId / channelId）。两路消息共用，查到一次就记下来 */
-async function ensureChannel(member: RoomMember): Promise<Channel> {
+/**
+ * 成员房间的地址（serverId / channelId），两路消息共用。
+ * 这次运行里已经在用的 → 口袋的聊天频道表 → 本机记的 → jump 查（查到就记下来）。
+ * 已经在用的排最前面：一个房间里已经加载的消息和接着取的必须是同一个频道的；它和频道表对不上时由 openStream 清掉重来。
+ */
+export async function ensureChannel(member: RoomMember): Promise<Channel> {
   for (const stream of ['owner', 'all'] as const) {
     const room: RoomData | undefined = getRoom(stream, member.ownerId);
 
     if (room?.serverId && room.channelId) return { serverId: room.serverId, channelId: room.channelId };
+  }
+
+  const official: Channel | undefined = await chatChannelOf(member.ownerId);
+
+  if (official) {
+    setChannel(member.ownerId, official.serverId, official.channelId);
+
+    return official;
   }
 
   const saved: Channel | undefined = getChannel(member.ownerId);
@@ -494,21 +508,60 @@ export async function syncNewest(member: RoomMember, stream: RoomStream = 'owner
   }
 }
 
+/**
+ * 这次运行里是用别的频道打开的那几路（当时没取到频道表，用了本机记错的地址）：清掉缓存，回到没打开过的样子。
+ * 两路一起看：ensureChannel 先认已经在用的地址，只清一路的话另一路还会把错的地址带回来。
+ * @return { boolean } 有一路正在取消息时先不动，返回 false（下次进房间再来）
+ */
+async function dropOtherChannel(ownerId: number, channelId: number): Promise<boolean> {
+  const wrong: Array<RoomStream> = (['owner', 'all'] as const).filter((stream: RoomStream): boolean => {
+    const room: RoomData | undefined = getRoom(stream, ownerId);
+
+    return room?.channelId !== undefined && room.channelId !== channelId;
+  });
+
+  if (wrong.some((stream: RoomStream): boolean => Boolean(getRoom(stream, ownerId)?.loading || getRoom(stream, ownerId)?.syncing))) return false;
+
+  for (const stream of wrong) {
+    await clearRoomCache(stream, ownerId);
+    setState({ [roomsKey[stream]]: { ...state[roomsKey[stream]], [ownerId]: emptyRoom() } });
+  }
+
+  return true;
+}
+
 /* 打开房间的一路消息：先显示本地缓存里最新的一批，再补上新的；这次运行里已经打开过的，只补新的 */
 async function openStream(member: RoomMember, stream: RoomStream): Promise<void> {
-  const existing: RoomData | undefined = getRoom(stream, member.ownerId);
+  const before: RoomData | undefined = getRoom(stream, member.ownerId);
 
-  if (existing?.opened) return syncNewest(member, stream);
+  if (before?.loading) return;
 
-  if (existing?.loading) return;
+  if (!before?.opened) setRoom(stream, member.ownerId, { loading: true, error: undefined });
 
-  setRoom(stream, member.ownerId, { loading: true, error: undefined });
+  // 她的聊天频道（口袋的频道表）。本机记的要是别的频道（以前 jump 给过「直播」频道），那些消息不是这个房间的：清掉重新取
+  const official: Channel | undefined = await chatChannelOf(member.ownerId);
+
+  if (official) {
+    if (!(await dropOtherChannel(member.ownerId, official.channelId))) {
+      if (!before?.opened) setRoom(stream, member.ownerId, { loading: false });
+
+      return;
+    }
+
+    if (!getRoom(stream, member.ownerId)?.opened) setRoom(stream, member.ownerId, { loading: true, error: undefined });
+  }
+
+  if (getRoom(stream, member.ownerId)?.opened) return syncNewest(member, stream);
 
   const cache: RoomCacheData = await readRoomCache(stream, member.ownerId, { limit: CACHE_CHUNK });
 
   if (getRoom(stream, member.ownerId)?.opened) return; // 读缓存期间已经被别的操作打开了
 
-  const items: Array<RoomMessageItem> = toItems([...cache.messages].reverse(), stream);
+  const stale: boolean = official !== undefined && cache.meta?.channelId !== undefined && cache.meta.channelId !== official.channelId;
+
+  if (stale) await clearRoomCache(stream, member.ownerId);
+
+  const items: Array<RoomMessageItem> = stale ? [] : toItems([...cache.messages].reverse(), stream);
 
   if (cache.meta && items.length > 0) {
     setRoom(stream, member.ownerId, {

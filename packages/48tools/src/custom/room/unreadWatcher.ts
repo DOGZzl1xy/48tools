@@ -1,14 +1,8 @@
-import {
-  requestServerJump,
-  requestHomeownerMessage,
-  type ServerJumpResult,
-  type HomeMessageResult,
-  type CustomMessageV2
-} from '@48tools-api/48';
+import { requestHomeownerMessage, type HomeMessageResult, type CustomMessageV2 } from '@48tools-api/48';
 import { getPocket48Token } from '../../utils/snh48';
 import { sleep } from '../common/util';
-import { getRoomState, syncNewest, toItems, type RoomMember, type RoomData, type RoomMessageItem } from './roomStore';
-import { noteMessages, getViewing, getSeen, getChannel, setChannel, handleWindowFocus } from './unreadStore';
+import { getRoomState, syncNewest, toItems, ensureChannel, type RoomMember, type RoomMessageItem } from './roomStore';
+import { noteMessages, getViewing, getSeen, handleWindowFocus } from './unreadStore';
 
 /**
  * 在后台定时检查关注的成员有没有发新消息，结果交给 ./unreadStore 算未读数。
@@ -30,18 +24,13 @@ let checking: boolean = false;
 
 /* 没打开过的房间：取最新的一两批，数一数有多少条比「看到哪了」新 */
 async function probe(member: RoomMember): Promise<void> {
-  const room: RoomData | undefined = getRoomState().rooms[member.ownerId];
-  let channel: { serverId: number; channelId: number } | undefined = room?.serverId && room.channelId
-    ? { serverId: room.serverId, channelId: room.channelId }
-    : getChannel(member.ownerId);
+  let channel: { serverId: number; channelId: number };
 
-  if (!channel) {
-    const res: ServerJumpResult | undefined = await requestServerJump(member.ownerId);
-
-    if (!res?.content?.serverId || !res.content.channelId) return;
-
-    channel = { serverId: res.content.serverId, channelId: res.content.channelId };
-    setChannel(member.ownerId, channel.serverId, channel.channelId);
+  // 和进房间时找的是同一个地方（口袋的聊天频道表优先，见 ./roomChannels），这样气泡数的和点进去看到的是同一个频道
+  try {
+    channel = await ensureChannel(member);
+  } catch {
+    return; // 没查到房间：下一轮再试
   }
 
   const seen: number | undefined = getSeen(member.ownerId);

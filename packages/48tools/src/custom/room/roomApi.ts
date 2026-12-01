@@ -34,3 +34,40 @@ export async function requestAllMessage(
 
   return res.body;
 }
+
+export interface ServerChannelItem {
+  serverId: number;
+  serverOwner: number; // 成员的用户 ID
+  channelId: number;   // 她的聊天频道
+  serverName?: string;
+}
+
+export interface ServerChannelListResult {
+  status: number;
+  success: boolean;
+  message: string;
+  content?: {
+    teamChatChannelList?: Array<{ teamName?: string; serverChannelApiList?: Array<ServerChannelItem> }>;
+  };
+}
+
+/**
+ * 所有在籍成员的聊天频道：POST /im/api/v1/im/server/channel/list，不用参数，一次返回全部（按队分组，2026-12 实测 276 人）。
+ * 一个成员的 server 下面有好几个频道（聊天、「直播」、还有别的），这里给的是聊天的那个。
+ * 已经离开、房间关闭的成员不在里面。用它的地方见 ./roomChannels。
+ */
+export async function requestServerChannelList(): Promise<ServerChannelListResult | undefined> {
+  const token: string | undefined = getPocket48Token();
+
+  if (!token) return;
+
+  const res: GotResponse<ServerChannelListResult> = await got('https://pocketapi.48.cn/im/api/v1/im/server/channel/list', {
+    method: 'POST',
+    headers: await createHeaders(token),
+    responseType: 'json',
+    timeout: { request: 8_000 }, // 进房间时要等它，网络不好就不等了，照旧用本机记的
+    json: {}
+  });
+
+  return res.body;
+}

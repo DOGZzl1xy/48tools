@@ -3,18 +3,22 @@ import type { CustomMessageV2 } from '@48tools-api/48';
 
 /**
  * 房间消息的加载和同步（roomStore）：接口、本地缓存、未读统计都换成假的，只测这里自己的逻辑：
- * 第一次打开取最新一批、补新消息时一直取到和已有的接上、接不上时放弃旧的、往上翻、去重和排序。
+ * 第一次打开取最新一批、补新消息时一直取到和已有的接上、接不上时放弃旧的、往上翻、去重和排序；
+ * 本机记的房间地址和口袋的聊天频道表对不上时清掉重新取。
  */
 const pages: Record<number, { messages: Array<CustomMessageV2>; nextTime: number }> = {};
 const written: Array<{ stream: string; count: number }> = [];
 const cleared: Array<string> = [];
 let requests: Array<number> = [];
+let channels: Array<number> = [];                                    // 每次取消息用的是哪个频道
+let official: { serverId: number; channelId: number } | undefined; // 口袋的聊天频道表里这个成员的频道（没有就是不在表里）
 
 jest.mock('@48tools-api/48', (): object => ({
   requestServerSearch: jest.fn(),
   requestServerJump: jest.fn(async (): Promise<object> => ({ content: { serverId: 11, channelId: 22 } })),
   requestHomeownerMessage: jest.fn(async (channelId: number, serverId: number, nextTime: number): Promise<object> => {
     requests.push(nextTime);
+    channels.push(channelId);
 
     return { success: true, content: { message: pages[nextTime]?.messages ?? [], nextTime: pages[nextTime]?.nextTime ?? 0 } };
   })
@@ -23,7 +27,10 @@ jest.mock('../../pages/48/RoomMessage/utils/formatData', (): object => ({
   FormatData: (raw: CustomMessageV2): object => ({ type: 'text', body: raw.bodys, user: JSON.parse(raw.extInfo).user })
 }));
 jest.mock('../../utils/snh48', (): object => ({ source: (value: string): string => value, getPocket48Token: (): string => 'token' }));
-jest.mock('./roomApi', (): object => ({ requestAllMessage: jest.fn() }));
+jest.mock('./roomApi', (): object => ({
+  requestAllMessage: jest.fn(async (): Promise<object> => ({ success: true, content: { message: [], nextTime: 0 } }))
+}));
+jest.mock('./roomChannels', (): object => ({ chatChannelOf: async (): Promise<object | undefined> => official }));
 jest.mock('./roomCache', (): object => ({
   readRoomCache: jest.fn(async (): Promise<object> => ({ messages: [], more: false })),
   readRoomCacheBetween: jest.fn(async (): Promise<Array<unknown>> => []),
@@ -41,6 +48,7 @@ import {
   loadBackTo,
   dividerBeyondLoaded,
   syncNewest,
+  openRoom,
   mergeItems,
   toItems,
   getRoomState,
@@ -81,6 +89,8 @@ describe('roomStore', function(): void {
     written.length = 0;
     cleared.length = 0;
     requests = [];
+    channels = [];
+    official = undefined;
   });
 
   test('toItems keeps only member messages for the owner stream and returns oldest first', function(): void {
@@ -185,5 +195,73 @@ describe('roomStore', function(): void {
     expect(times()).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10]);
     expect(getRoomState().rooms[7]).toMatchObject({ cacheMore: true, loading: false });
     expect(dividerBeyondLoaded(getRoomState().rooms[7], 3_000)).toBe(false);
+  });
+
+  /* 本机缓存里有 3 条消息，是从 channelId 这个频道取的 */
+  function cachedFrom(channelId: number): void {
+    const cache: { readRoomCache: jest.Mock } = jest.requireMock('./roomCache');
+
+    cache.readRoomCache.mockResolvedValueOnce({
+      meta: { ownerId: 7, serverId: 11, channelId, nextTime: 0, hasMore: false, updatedAt: 0 },
+      messages: batch(3, 1).reverse(),
+      more: false
+    });
+  }
+
+  test('a room cached from another channel is cleared and loaded again from the chat channel', async function(): Promise<void> {
+    official = { serverId: 11, channelId: 99 };
+    cachedFrom(22); // 以前记下的是另一个频道（比如她的「直播」频道）
+    pages[0] = { messages: batch(10, 6), nextTime: 6_000 };
+
+    await openRoom(member);
+
+    expect(cleared).toContain('owner');
+    expect(times()).toEqual([6, 7, 8, 9, 10]); // 旧频道的那 3 条不留
+    expect(getRoomState().rooms[7]).toMatchObject({ opened: true, loading: false, serverId: 11, channelId: 99 });
+    expect(channels).toEqual([99]);
+  });
+
+  test('a room cached from the chat channel is kept and only the new messages are fetched', async function(): Promise<void> {
+    official = { serverId: 11, channelId: 22 };
+    cachedFrom(22);
+    pages[0] = { messages: batch(5, 3), nextTime: 3_000 };
+
+    await openRoom(member);
+
+    expect(cleared).toEqual([]);
+    expect(times()).toEqual([1, 2, 3, 4, 5]);
+    expect(getRoomState().rooms[7]).toMatchObject({ fromCache: true, channelId: 22 });
+  });
+
+  test('a member who is not in the channel table keeps the cached address', async function(): Promise<void> {
+    cachedFrom(22); // 已经离开的成员不在表里：本机记的照用，不清
+    pages[0] = { messages: batch(5, 3), nextTime: 3_000 };
+
+    await openRoom(member);
+
+    expect(cleared).toEqual([]);
+    expect(times()).toEqual([1, 2, 3, 4, 5]);
+    expect(channels).toEqual([22]);
+  });
+
+  test('a room opened from the wrong channel earlier in this run is reloaded on the next visit', async function(): Promise<void> {
+    const api: { requestAllMessage: jest.Mock } = jest.requireMock('./roomApi');
+
+    pages[0] = { messages: batch(10, 6), nextTime: 6_000 };
+    await openRoom(member); // 那时候频道表没取到，两路用的都是 jump 给的 22
+    expect(getRoomState().rooms[7].channelId).toBe(22);
+    expect(getRoomState().allRooms[7].channelId).toBe(22);
+
+    official = { serverId: 11, channelId: 99 };
+    pages[0] = { messages: batch(30, 26), nextTime: 26_000 };
+    channels = [];
+    await openRoom(member);
+
+    expect(cleared).toEqual(expect.arrayContaining(['owner', 'all']));
+    expect(times()).toEqual([26, 27, 28, 29, 30]);
+    expect(getRoomState().rooms[7].channelId).toBe(99);
+    expect(getRoomState().allRooms[7].channelId).toBe(99); // 另一路没有把旧地址带回来
+    expect(channels).toEqual([99]);
+    expect(api.requestAllMessage.mock.calls.at(-1)?.[0]).toBe(99);
   });
 });
