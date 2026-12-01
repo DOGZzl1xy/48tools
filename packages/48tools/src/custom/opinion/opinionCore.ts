@@ -49,6 +49,13 @@ export interface OpinionIncident {
   updates: Array<OpinionUpdate>; // 最新的在前
 }
 
+/* 图片、语音的原文件（口袋48 的 CDN，不用登录）。duration 是语音的秒数，图片没有 */
+export interface OpinionMedia {
+  kind: 'image' | 'audio';
+  url: string;
+  duration: number | null;
+}
+
 /* 一段里的一句原话 */
 export interface OpinionMessage {
   t: number;
@@ -57,6 +64,17 @@ export interface OpinionMessage {
   member: string;
   type: string;
   text: string;
+  media?: OpinionMedia | null; // 服务器还没拿到地址时是 null，照旧显示 text
+}
+
+/* 一句原话拆开以后怎么显示（见 messageParts） */
+export interface OpinionMessageParts {
+  media?: OpinionMedia;  // 能直接显示 / 播放的图片、语音
+  quote?: string;        // 回复：粉丝的那一句
+  text: string;          // 她说的话；图片是看图的描述，语音是转出来的字。没有就是空的
+  words?: string;        // 图片：图里的字
+  machine: boolean;      // text 是机器看图、转写出来的（可能有错字），不是她打的字
+  fallback: string;      // 图片、语音加载不出来时显示的那句（去掉引用以后的原文）
 }
 
 /* 挂在一件事上的一段：member 是一位成员连续发言，mention 是好几位成员提到同一人，topic 是好几位成员说到同一个词 */
@@ -355,6 +373,72 @@ export function splitReply(text: string): { quote?: string; text: string } {
   if (!matched || matched[1].trim() === '') return { text };
 
   return { quote: matched[1], text: matched[2] };
+}
+
+/* 接口给的 media 能不能用：只认图片和语音，地址只认 http(s)（别的一律当作没有，照旧显示文字） */
+export function messageMedia(raw: unknown): OpinionMedia | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+
+  const { kind, url, duration }: { kind?: unknown; url?: unknown; duration?: unknown } = raw as Record<string, unknown>;
+
+  if ((kind !== 'image' && kind !== 'audio') || typeof url !== 'string' || !/^https?:\/\/\S+$/i.test(url)) return undefined;
+
+  return { kind, url, duration: typeof duration === 'number' && Number.isFinite(duration) && duration > 0 ? duration : null };
+}
+
+const VOICE_TAG: RegExp = /^\[语音(?:\s*(\d+)\s*秒)?\]\s*/;      // 「[语音 12秒] 转出来的字」
+const VOICE_TYPE: string = '音频';                              // 语音消息的 type；别的 type 带着语音的是语音回复
+const VOICE_REPLY: string = '／ 她的语音：';                     // 语音回复转好以后：「回复「粉丝的话」 … ／ 她的语音：转出来的字」
+const IMAGE_SEEN: RegExp = /^\[图片\]\s*([\s\S]*?)(?:；图里的字：「([\s\S]*)」)?$/; // 「[图片] 一句话描述；图里的字：「…」」
+const PLACEHOLDER: RegExp = /^\[[^[\]]{1,12}\]$/;                // 「[图片消息]」「[语音回复]」「[图片，没看出来]」这类占位，不用显示
+
+/**
+ * 一句原话怎么显示：
+ *   - 普通文字、回复：和以前一样（回复拆出粉丝的那一句）
+ *   - 图片（media.kind 是 image）：显示图，text 是看图的描述，words 是图里的字；只有占位的（「[图片消息]」）text 是空的
+ *   - 语音（media.kind 是 audio）：显示播放条，text 是转出来的字（去掉前面的「[语音 N秒]」）；
+ *     语音回复（type 不是「音频」，或者带着引用、带着「／ 她的语音：」）：文字部分是粉丝的话，放进 quote，
+ *     她说的只有「／ 她的语音：」后面那段
+ * media 是 null（服务器还没拿到地址）或者不认识时，按文字显示，一个字不改。
+ * 秒数优先用 media.duration，没有时从「[语音 N秒]」里读。
+ */
+export function messageParts(message: Pick<OpinionMessage, 'text' | 'media'> & { type?: string }): OpinionMessageParts {
+  const raw: string = message.text ?? '';
+  const media: OpinionMedia | undefined = messageMedia(message.media);
+  const reply: { quote?: string; text: string } = splitReply(raw);
+
+  if (!media) return { quote: reply.quote, text: reply.text, machine: false, fallback: reply.text };
+
+  if (media.kind === 'image') {
+    const seen: RegExpMatchArray | null = reply.text.match(IMAGE_SEEN);
+
+    if (seen) return { media, quote: reply.quote, text: seen[1].trim(), words: seen[2]?.trim() || undefined, machine: true, fallback: reply.text };
+
+    return { media, quote: reply.quote, text: PLACEHOLDER.test(reply.text.trim()) ? '' : reply.text, machine: false, fallback: reply.text };
+  }
+
+  // 语音
+  const at: number = reply.text.lastIndexOf(VOICE_REPLY);
+  const head: string = (at >= 0 ? reply.text.slice(0, at) : reply.text).trim();
+  const said: string | undefined = at >= 0 ? reply.text.slice(at + VOICE_REPLY.length).trim() : undefined;
+  const tag: RegExpMatchArray | null = head.match(VOICE_TAG);
+  const rest: string = tag ? head.slice(tag[0].length).trim() : (PLACEHOLDER.test(head) ? '' : head);
+  const seconds: number | null = media.duration ?? (tag?.[1] ? Number(tag[1]) : null);
+  const isReply: boolean = said !== undefined || reply.quote !== undefined || (Boolean(message.type) && message.type !== VOICE_TYPE);
+
+  // 语音回复：文字部分都是粉丝的话（放进引用），她说的只有「她的语音」后面转出来的那段，还没转好就是空的
+  if (isReply) {
+    return {
+      media: { ...media, duration: seconds },
+      quote: [reply.quote, rest].filter(Boolean).join('\n') || undefined,
+      text: said ?? '',
+      machine: Boolean(said),
+      fallback: reply.text
+    };
+  }
+
+  // 语音消息：标签后面就是转出来的字
+  return { media: { ...media, duration: seconds }, text: rest, machine: Boolean(tag) && rest !== '', fallback: reply.text };
 }
 
 /* 侧边栏数字上显示的文字 */

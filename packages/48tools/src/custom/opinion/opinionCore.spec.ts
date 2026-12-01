@@ -13,6 +13,8 @@ import {
   listIncidents,
   memberNames,
   mergeIncidents,
+  messageMedia,
+  messageParts,
   opinionErrorText,
   pollDue,
   pruneIncidents,
@@ -368,6 +370,69 @@ describe('写给人看的文字', (): void => {
     expect(splitReply('回复「」 空的')).toEqual({ text: '回复「」 空的' });
     expect(splitReply('普通的一句话')).toEqual({ text: '普通的一句话' });
   });
+});
+
+describe('图片和语音', (): void => {
+  const image: { kind: 'image'; url: string; duration: null } = { kind: 'image', url: 'https://media.example/pic-1', duration: null };
+  const audio: { kind: 'audio'; url: string; duration: number | null } = { kind: 'audio', url: 'https://media.example/voice-1', duration: 12 };
+
+  test('media 只认图片和语音，地址只认 http(s)', (): void => {
+    expect(messageMedia(image)).toEqual(image);
+    expect(messageMedia(audio)).toEqual(audio);
+    expect(messageMedia({ kind: 'audio', url: 'http://media.example/v', duration: 0 })).toEqual({ kind: 'audio', url: 'http://media.example/v', duration: null });
+    expect(messageMedia(null)).toBeUndefined();
+    expect(messageMedia(undefined)).toBeUndefined();
+    expect(messageMedia({ kind: 'video', url: 'https://media.example/v', duration: 3 })).toBeUndefined();
+    expect(messageMedia({ kind: 'image', url: ['javascript', 'alert(1)'].join(':'), duration: null })).toBeUndefined();
+    expect(messageMedia({ kind: 'image', url: 'data:image/png;base64,AAAA', duration: null })).toBeUndefined();
+    expect(messageMedia({ kind: 'image', url: 'file:///C:/a.png', duration: null })).toBeUndefined();
+    expect(messageMedia({ kind: 'image', duration: null })).toBeUndefined();
+  });
+
+  test('没有 media 的照旧按文字显示，一个字不改', (): void => {
+    expect(messageParts({ type: 'TEXT', text: '今天好累' })).toEqual({ quote: undefined, text: '今天好累', machine: false, fallback: '今天好累' });
+    expect(messageParts({ type: '回复', text: '回复「小粉丝: 不要难过」 好的', media: null }))
+      .toEqual({ quote: '小粉丝: 不要难过', text: '好的', machine: false, fallback: '好的' });
+    // 服务器还没拿到地址：占位和转出来的字都原样显示
+    expect(messageParts({ type: '图片', text: '[图片消息]', media: null }).text).toBe('[图片消息]');
+    expect(messageParts({ type: '音频', text: '[语音 5秒] 等一下', media: null })).toEqual({ quote: undefined, text: '[语音 5秒] 等一下', machine: false, fallback: '[语音 5秒] 等一下' });
+    // 不认识的 media 当作没有
+    expect(messageParts({ type: '视频', text: '[视频消息]', media: { kind: 'video', url: 'https://media.example/v', duration: 3 } as never }).media).toBeUndefined();
+  });
+
+  test('图片：描述和图里的字分开，只有占位的不显示文字', (): void => {
+    expect(messageParts({ type: '图片', text: '[图片消息]', media: image })).toEqual({ media: image, quote: undefined, text: '', machine: false, fallback: '[图片消息]' });
+    expect(messageParts({ type: '图片', text: '[图片，没看出来]', media: image }).text).toBe('');
+    expect(messageParts({ type: '图片', text: '[图片] 一只白色小狗的特写', media: image }))
+      .toEqual({ media: image, quote: undefined, text: '一只白色小狗的特写', words: undefined, machine: true, fallback: '[图片] 一只白色小狗的特写' });
+    expect(messageParts({ type: '图片', text: '[图片] 聊天记录截图；图里的字：「甲：在吗 乙：「在」的」', media: image }))
+      .toMatchObject({ text: '聊天记录截图', words: '甲：在吗 乙：「在」的', machine: true });
+  });
+
+  test('语音消息：去掉前面的标签，剩下的是转出来的字', (): void => {
+    expect(messageParts({ type: '音频', text: '[语音 12秒] 再次跟大家说一声对不起', media: audio }))
+      .toEqual({ media: audio, text: '再次跟大家说一声对不起', machine: true, fallback: '[语音 12秒] 再次跟大家说一声对不起' });
+    expect(messageParts({ type: '音频', text: '[语音 12秒]（没听到说话）', media: audio })).toMatchObject({ text: '（没听到说话）', machine: true });
+    // 还没转好：只有播放条
+    expect(messageParts({ type: '音频', text: '[音频消息]', media: audio })).toMatchObject({ text: '', machine: false });
+    // media 里没有秒数时从标签里读
+    expect(messageParts({ type: '音频', text: '[语音 8秒] 等一下', media: { ...audio, duration: null } }).media?.duration).toBe(8);
+    expect(messageParts({ type: '音频', text: '[语音] 等一下', media: { ...audio, duration: null } })).toMatchObject({ text: '等一下', media: { duration: null } });
+  });
+
+  test('语音回复：粉丝的话放进引用，她说的只有转出来的那段', (): void => {
+    expect(messageParts({ type: '回复', text: '回复「小粉丝: 今天开心吗」 [语音 6秒] ／ 她的语音：开心呀', media: audio }))
+      .toEqual({ media: audio, quote: '小粉丝: 今天开心吗', text: '开心呀', machine: true, fallback: '[语音 6秒] ／ 她的语音：开心呀' });
+    // 没有补全出粉丝那句的
+    expect(messageParts({ type: '回复', text: '[语音回复] ／ 她的语音：（没听到说话）', media: audio })).toMatchObject({ quote: undefined, text: '（没听到说话）', machine: true });
+    // 不是「回复「…」」样子的文字也算粉丝的，不当成她说的
+    expect(messageParts({ type: '回复', text: '小粉丝问：今天开心吗 ／ 她的语音：开心呀', media: audio })).toMatchObject({ quote: '小粉丝问：今天开心吗', text: '开心呀' });
+    // 还没转好：引用和播放条
+    expect(messageParts({ type: '回复', text: '回复「小粉丝: 今天开心吗」 [语音 6秒]', media: audio })).toMatchObject({ quote: '小粉丝: 今天开心吗', text: '', machine: false });
+  });
+});
+
+describe('服务和侧边栏', (): void => {
 
   test('服务现在怎么样', (): void => {
     expect(healthParts(undefined)).toEqual([]);

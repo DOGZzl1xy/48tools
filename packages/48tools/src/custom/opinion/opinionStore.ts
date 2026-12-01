@@ -27,7 +27,7 @@ export interface OpinionDetailEntry {
   loading: boolean;
   error?: string;
   data?: OpinionDetail;
-  stale?: boolean; // 取完详情以后这件事又有了变化：再点开时重新取
+  stale?: boolean; // 取完详情以后这件事又有了变化：正开着的马上重新取（没开着的，点开时本来就会现取）
 }
 
 export interface OpinionError {

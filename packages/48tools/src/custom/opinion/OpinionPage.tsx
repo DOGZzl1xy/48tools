@@ -1,24 +1,27 @@
 import { useEffect, useState, type ReactElement, type Dispatch as D, type SetStateAction as S } from 'react';
-import { Button, Spin, Switch, Tooltip } from 'antd';
+import { Button, Image, Spin, Switch, Tooltip } from 'antd';
 import { ReloadOutlined as IconReloadOutlined, LoadingOutlined as IconLoadingOutlined } from '@ant-design/icons';
 import '../room/room.global.sass'; // 队伍的小标签、标题栏、消息气泡和房间消息用同一套（.room-team、.room-chat-header、.room-bubble……）
 import './opinion.global.sass';
 import { BEIJING, formatInZone } from '../time/timeZone';
 import { formatLastSeen } from '../room/presenceStore';
 import { emojiText } from '../room/emojiText';
+import VoicePlayer from '../transcribe/VoicePlayer';
 import {
   healthParts,
   isActive,
   listIncidents,
   memberNames,
+  messageParts,
   segmentTitle,
   shortNames,
-  splitReply,
   updateKindText,
   type OpinionDetail,
   type OpinionIncident,
+  type OpinionMedia,
   type OpinionMember,
   type OpinionMessage,
+  type OpinionMessageParts,
   type OpinionSegment,
   type OpinionUpdate
 } from './opinionCore';
@@ -39,7 +42,8 @@ import { loadOpinionDetail, pollOpinion } from './opinionWatcher';
  * 左右两栏，尺寸、选中和悬停的样子和房间消息、切片页面一致：
  *   - 左边：服务现在怎么样、上次什么时候拉的、「刷新」（马上拉一次）；下面是事件，分「进行中」「已了结」，
  *     每一件前面的方块是严重度（主题色越实越严重），刚提醒过的右上角有一个点
- *   - 右边：选中的那一件。最新进展、时间线、每一段的原话（原话像房间消息一样用气泡显示）；进页面时默认选最近有动静的那件
+ *   - 右边：选中的那一件。最新进展、时间线、每一段的原话（原话像房间消息一样用气泡显示）；进页面时默认选最近有动静的那件。
+ *     图片直接显示，语音有播放条和服务器转出来的字（见 MessageBody）；详情每次点开都现取（地址和转出来的字是服务器后补的）
  * 时间一律按北京时间（用户定的），不跟着设置里的时区变。
  * 数据由 ./opinionWatcher 每 30 分钟拉一次，这个页面只是显示。
  * 接入点：pages/48/Index.tsx 的 Opinion 路由；入口是侧边栏的「舆情监测」。
@@ -131,6 +135,70 @@ function TimelineItem(props: { readonly update: OpinionUpdate; readonly headline
   );
 }
 
+/**
+ * 一句原话的气泡。图片直接显示（点开看大图），看图的描述和图里的字是下面的小字；
+ * 语音是和房间消息一样的播放条，下面是服务器转出来的字（机器转的，可能有同音错字）；语音回复上面还有粉丝的那一句。
+ * 图片、语音加载不出来时退回显示原来的文字。
+ */
+function MessageBody(props: { readonly message: OpinionMessage }): ReactElement {
+  const { message }: { readonly message: OpinionMessage } = props;
+  const parts: OpinionMessageParts = messageParts(message);
+  const [failedUrl, setFailedUrl]: [string | undefined, D<S<string | undefined>>] = useState<string | undefined>(undefined);
+  const media: OpinionMedia | undefined = parts.media && parts.media.url !== failedUrl ? parts.media : undefined; // 地址换了（服务器补上了新的）就再试
+  const typeTag: ReactElement | null = message.type && message.type !== 'TEXT' && !parts.quote ? <i className="opinion-type">{ message.type }</i> : null;
+  const quote: ReactElement | null = parts.quote ? <blockquote className="room-quote">{ emojiText(parts.quote) }</blockquote> : null;
+
+  if (media?.kind === 'image') {
+    return (
+      <div className="room-plain opinion-image">
+        { quote }
+        <Image className="room-image" src={ media.url } loading="lazy" alt={ parts.text || '图片' } onError={ (): void => setFailedUrl(media.url) } />
+        {
+          parts.text || parts.words ? (
+            <p className="opinion-caption" title="看图模型写的描述，图里的字是从图上抄下来的，不一定是她自己说的话">
+              { parts.text ? <span>{ parts.text }</span> : null }
+              { parts.words ? <span className="opinion-caption-words">图里的字：「{ parts.words }」</span> : null }
+            </p>
+          ) : null
+        }
+      </div>
+    );
+  }
+
+  if (media?.kind === 'audio') {
+    return (
+      <div className="room-bubble">
+        { quote }
+        <div className="room-voice">
+          <VoicePlayer src={ media.url } duration={ media.duration ? media.duration * 1_000 : undefined } onError={ (): void => setFailedUrl(media.url) } />
+          {
+            parts.text ? (
+              <div className="room-voice-result">
+                <div className="room-voice-text" title="机器转出来的字，可能有同音错字">
+                  { parts.machine ? <i className="opinion-type">转写</i> : null }
+                  { emojiText(parts.text) }
+                </div>
+              </div>
+            ) : null
+          }
+        </div>
+      </div>
+    );
+  }
+
+  // 文字；或者图片、语音的地址还没拿到、加载不出来：显示原来的文字
+  return (
+    <div className="room-bubble">
+      { quote }
+      <p className="room-text">
+        { typeTag }
+        { emojiText(parts.media ? parts.fallback : parts.text) }
+        { parts.media ? <small className="opinion-media-failed">（{ parts.media.kind === 'image' ? '图片' : '语音' }没加载出来）</small> : null }
+      </p>
+    </div>
+  );
+}
+
 /* 一段原话：上面一条写这一段是什么，下面像房间消息一样一句一个气泡 */
 function SegmentBlock(props: { readonly segment: OpinionSegment }): ReactElement {
   const { segment }: { readonly segment: OpinionSegment } = props;
@@ -146,20 +214,13 @@ function SegmentBlock(props: { readonly segment: OpinionSegment }): ReactElement
       {
         segment.messages.map((message: OpinionMessage, index: number): ReactElement => {
           const first: boolean = index === 0 || segment.messages[index - 1].serverId !== message.serverId;
-          const reply: { quote?: string; text: string } = splitReply(message.text ?? '');
 
           return (
             <div key={ `${ message.t }-${ index }` } className={ `room-message${ first ? ' is-first' : '' }` }>
               <div className="room-message-main">
                 { several && first ? <div className="room-sender">{ message.member }</div> : null }
                 <div className="room-message-row">
-                  <div className="room-bubble">
-                    { reply.quote ? <blockquote className="room-quote">{ emojiText(reply.quote) }</blockquote> : null }
-                    <p className="room-text">
-                      { message.type && message.type !== 'TEXT' && !reply.quote ? <i className="opinion-type">{ message.type }</i> : null }
-                      { emojiText(reply.text) }
-                    </p>
-                  </div>
+                  <MessageBody message={ message } />
                   <time title={ `${ message.bj }（北京时间）` }>{ bj(message.t, 'HH:mm') }</time>
                 </div>
               </div>
@@ -224,12 +285,15 @@ function DetailPane(props: {
             }
           </ol>
 
-          <h3>原话</h3>
+          <h3>
+            原话
+            { detail && entry?.loading ? <IconLoadingOutlined className="opinion-reloading" aria-label="正在重新取" /> : null }
+          </h3>
           {
             entry?.error ? (
               <div className="opinion-error" role="alert">
-                原话没取到：{ entry.error }
-                <Button size="small" onClick={ (): unknown => loadOpinionDetail(incident.id, true) }>再取一次</Button>
+                { detail ? '这一次没取到最新的，下面是上次取的' : '原话没取到' }：{ entry.error }
+                <Button size="small" onClick={ (): unknown => loadOpinionDetail(incident.id) }>再取一次</Button>
               </div>
             ) : null
           }
@@ -253,7 +317,8 @@ function OpinionPage(props: {}): ReactElement {
   const currentId: number | undefined = openId ?? shown[0]?.id; // 没点过就看最近有动静的那件
   const opened: OpinionIncident | undefined = currentId === undefined ? undefined : incidents.find((item: OpinionIncident): boolean => item.id === currentId);
   const openEntry: OpinionDetailEntry | undefined = currentId === undefined ? undefined : details[currentId];
-  const needDetail: boolean = opened !== undefined && (!openEntry || (Boolean(openEntry.stale) && !openEntry.loading));
+  const hasOpened: boolean = opened !== undefined;
+  const staleDetail: boolean = Boolean(openEntry?.stale) && !openEntry?.loading;
   const down: boolean = health?.connected === false;
   const statusTip: Array<string> = [
     ...healthParts(health),
@@ -269,10 +334,23 @@ function OpinionPage(props: {}): ReactElement {
     return (): void => leaveOpinionPage();
   }, []);
 
-  // 选中一件：取它的详情（取过的不重复取；取完以后它又有了变化就重新取）
+  // 选中一件（包括进页面时默认选中的那件）：每次都现取。图片、语音的地址和转出来的字是服务器后补的，
+  // 补上以后这件事不会在列表里再出现一次，所以不能一直用上次取的；重新取的时候上次的先显示着
   useEffect(function(): void {
-    if (needDetail && currentId !== undefined) void loadOpinionDetail(currentId);
-  }, [needDetail, currentId]);
+    if (hasOpened && currentId !== undefined) void loadOpinionDetail(currentId);
+  }, [hasOpened, currentId]);
+
+  // 开着的时候这件事又有了变化（定时拉到了新的）：重新取
+  useEffect(function(): void {
+    if (staleDetail && currentId !== undefined) void loadOpinionDetail(currentId);
+  }, [staleDetail, currentId]);
+
+  // 再点一下已经开着的那件：也重新取一次
+  function handleOpen(id: number): void {
+    setOpinionOpen(id);
+
+    if (id === currentId) void loadOpinionDetail(id);
+  }
 
   if (!configured) {
     return (
@@ -304,7 +382,7 @@ function OpinionPage(props: {}): ReactElement {
               now={ now }
               fresh={ fresh.includes(item.id) }
               open={ item.id === currentId }
-              onOpen={ setOpinionOpen }
+              onOpen={ handleOpen }
             />
           ))
         }

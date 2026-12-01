@@ -438,6 +438,48 @@
   font-size: 11.5px
   font-style: normal
 
+// 图片消息：图和房间消息里的一样（.room-image，点开看大图），下面的小字是看图的描述和图里的字
+.opinion-image
+  max-width: 320px
+
+  .ant-image
+    display: block
+    width: fit-content
+
+  .room-quote
+    margin-bottom: 8px
+
+.opinion-caption
+  display: flex
+  flex-direction: column
+  gap: 2px
+  margin: 6px 2px 0
+  color: var(--shell-text-secondary)
+  font-size: 12.5px
+  line-height: 1.55
+  word-break: break-word
+
+.opinion-caption-words
+  display: -webkit-box
+  overflow: hidden
+  color: var(--shell-text-tertiary)
+  -webkit-box-orient: vertical
+  -webkit-line-clamp: 4
+
+  &:hover
+    display: block
+
+// 图片、语音没加载出来：原来的文字后面的小字
+.opinion-media-failed
+  margin-left: 4px
+  color: var(--shell-text-tertiary)
+  font-size: 12px
+
+// 「原话」标题后面：正在重新取
+.opinion-reloading
+  margin-left: 8px
+  font-size: 12px
+
 // 标题栏第二行：「进行中」后面的类型、开始时间
 .opinion-title-meta
   margin-left: 10px

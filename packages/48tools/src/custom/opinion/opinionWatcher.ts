@@ -140,16 +140,23 @@ export async function pollOpinion(overrides: Partial<OpinionDeps> = {}): Promise
   return ok;
 }
 
-/* 取一件事的详情（完整时间线和每一段的原话）。取过、没过时的不重复取；force 为 true 时重新取 */
-export async function loadOpinionDetail(id: number, force: boolean = false): Promise<void> {
+/**
+ * 取一件事的详情（完整时间线和每一段的原话）。每次点开都现取，不用上次取的：
+ * 图片、语音的地址和转出来的字是服务器后补的，补上以后这件事不会在列表里再出现一次（rev 不变）。
+ * 重新取的时候上次取到的先留着（页面上照常显示），没取成也留着；正在取的不重复取。
+ */
+export async function loadOpinionDetail(
+  id: number,
+  fetchDetail: (id: number) => Promise<OpinionDetail> = fetchOpinionIncident
+): Promise<void> {
   const current: OpinionDetailEntry | undefined = getOpinionState().details[id];
 
-  if (current?.loading || (current?.data && !current.stale && !current.error && !force)) return;
+  if (current?.loading) return;
 
   setOpinionDetail(id, { loading: true, data: current?.data });
 
   try {
-    const data: OpinionDetail = await fetchOpinionIncident(id);
+    const data: OpinionDetail = await fetchDetail(id);
 
     setOpinionDetail(id, { loading: false, data: { ...data, segments: Array.isArray(data.segments) ? data.segments : [] } });
   } catch (err) {

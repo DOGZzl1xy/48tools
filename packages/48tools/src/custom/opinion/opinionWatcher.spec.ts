@@ -1,5 +1,13 @@
 import { PresenceApiError } from '../room/presenceApi';
-import type { OpinionHealth, OpinionIncident, OpinionListResponse, OpinionQuery } from './opinionCore';
+import type {
+  OpinionDetail,
+  OpinionHealth,
+  OpinionIncident,
+  OpinionListResponse,
+  OpinionMessage,
+  OpinionQuery,
+  OpinionSegment
+} from './opinionCore';
 import {
   applyOpinionPage,
   enterOpinionPage,
@@ -10,7 +18,7 @@ import {
   setOpinionMinor,
   setOpinionOpen
 } from './opinionStore';
-import { pollOpinion, resetOpinionWatcherForTest, type OpinionDeps } from './opinionWatcher';
+import { loadOpinionDetail, pollOpinion, resetOpinionWatcherForTest, type OpinionDeps } from './opinionWatcher';
 
 /* 测试数据里的名字、队伍、原话都是编的；接口用假的代替，不发请求 */
 const HOUR: number = 3_600_000;
@@ -264,6 +272,42 @@ describe('本机的状态', (): void => {
     expect(getOpinionState().details[1].stale).toBe(true);
     expect(getOpinionState().details[1].data?.id).toBe(1); // 重新取到之前先显示原来的
     expect(getOpinionState().details[2].stale).toBeUndefined();
+  });
+
+  test('详情每次点开都现取：图片、语音的地址是服务器后补的，补上以后这件事不会在列表里再出现', async (): Promise<void> => {
+    const voice: OpinionMessage = { t: T0, bj: '2026-11-30 17:00:00', serverId: 2001, member: '李四1', type: '音频', text: '[音频消息]', media: null };
+    const segment: (message: OpinionMessage) => OpinionSegment = (message: OpinionMessage): OpinionSegment => ({
+      id: 9, kind: 'member', key: '2001', member: '李四1', startAt: T0, endAt: T0, startBj: '', endBj: '', count: 1, severity: 3, messages: [message]
+    });
+    const answers: Array<OpinionDetail | Error> = [
+      { ...incident(1), segments: [segment(voice)] },
+      { ...incident(1), segments: [segment({ ...voice, text: '[语音 6秒] 对不起', media: { kind: 'audio', url: 'https://media.example/voice-1', duration: 6 } })] },
+      new PresenceApiError('在线状态服务返回 502', 502)
+    ];
+    let asked: number = 0;
+    const fetchDetail: (id: number) => Promise<OpinionDetail> = (id: number): Promise<OpinionDetail> => {
+      const answer: OpinionDetail | Error = answers[asked++];
+
+      return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
+    };
+
+    await loadOpinionDetail(1, fetchDetail);
+    expect(getOpinionState().details[1].data?.segments[0].messages[0].media).toBeNull();
+
+    // 再点开：虽然取过、也没有标成过时，还是重新取，这回地址和转出来的字补上了
+    const again: Promise<void> = loadOpinionDetail(1, fetchDetail);
+
+    expect(getOpinionState().details[1]).toMatchObject({ loading: true, data: { id: 1 } }); // 重新取的时候上次的先显示着
+    await loadOpinionDetail(1, fetchDetail); // 正在取的不重复取
+    await again;
+    expect(asked).toBe(2);
+    expect(getOpinionState().details[1].data?.segments[0].messages[0]).toMatchObject({ text: '[语音 6秒] 对不起', media: { kind: 'audio', duration: 6 } });
+
+    // 这一次没取成：上次取到的留着，写着为什么
+    await loadOpinionDetail(1, fetchDetail);
+    expect(asked).toBe(3);
+    expect(getOpinionState().details[1]).toMatchObject({ loading: false, data: { id: 1 } });
+    expect(getOpinionState().details[1].error).toContain('502');
   });
 
   test('太久以前的事件不留，跟着它的提醒也去掉', (): void => {
