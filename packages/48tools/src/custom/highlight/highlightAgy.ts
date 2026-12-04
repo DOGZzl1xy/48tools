@@ -3,6 +3,7 @@ import { promises as fsP } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as process from 'node:process';
+import { trackChild } from '../common/childProcesses';
 
 /**
  * 录播自动切片里问 Gemini 的另一条路：不走按量付费的 API，而是调用本机装的 Antigravity 命令行（agy），用它登录的订阅额度。
@@ -199,11 +200,11 @@ export async function agyJson<T>(ask: AgyAsk, options: { model?: string; command
       fsP.writeFile(path.join(dir, file.name), Buffer.from(file.data, 'base64')))));
 
     const stdout: string = await new Promise((resolve: (value: string) => void, reject: (reason: Error) => void): void => {
-      const child: ChildProcessWithoutNullStreams = spawn(options.command || agyDefaults.command, [
+      const child: ChildProcessWithoutNullStreams = trackChild(spawn(options.command || agyDefaults.command, [
         '--input-format', 'stream-json', '--output-format', 'stream-json',
         '--model', options.model || agyDefaults.model,
         '--sandbox', '--print-timeout', PRINT_TIMEOUT, '-p='
-      ], { cwd: dir, windowsHide: true });
+      ], { cwd: dir, windowsHide: true }), 'agy');
       const out: Array<Buffer> = [];
       let err: string = '';
 

@@ -7,7 +7,7 @@
  *   - 直接用 node_modules/electron/dist 里已经下载好的 Electron，不再联网下载
  *     （Electron 42 起安装依赖时不再自动下载程序本体，dist 不存在时这里会先下载一次）
  *   - 不下载网易云信 SDK（node-nim，口袋48房间消息用），和开发模式一样
- *   - 打包完成后恢复开发模式用的主进程代码（packages/main/lib）
+ *   - 打包完成后恢复开发模式用的主进程代码（packages/main/lib）；中途失败也恢复，并删掉打了一半的目录
  * 程序启动时会从程序所在目录往上找仓库的 local/（代理和 token），所以 local/ 不会被打进程序目录；
  * 打好的程序要留在仓库的 build/ 里用（macOS 上也别拖进「应用程序」文件夹，否则找不到 local/）。
  * 用法：node --run pack（或 pack:win / pack:mac，这两个会先核对是不是在对应的系统上）
@@ -163,6 +163,23 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/* 第 5 步要替换程序目录时 48tools 又被打开了：等它退出（最多 3 分钟），不让前面编译、打包的几分钟白做 */
+async function waitTargetNotRunning() {
+  for (let i = 0; ; i++) {
+    try {
+      await checkTargetNotRunning();
+
+      return;
+    } catch (err) {
+      if (i >= 180) throw err;
+
+      if (i === 0) console.log(`⏳ ${ err.message }（等你退出，最多 3 分钟）`);
+
+      await sleep(1_000);
+    }
+  }
+}
+
 /**
  * 启动检查：打开打包好的程序约 10 秒，界面控制台有报错就算失败，然后正常关闭（代理会跟着退出）。
  * 开发模式和打包后的代码不完全一样（见 checkDelayRequireInLoopHead），这一步用来发现只在打包后才出现的错误。
@@ -291,11 +308,8 @@ async function finishWinApp(dir) {
   await Promise.all(locales.filter((file) => !/zh-CN/i.test(file)).map((file) => fse.remove(file)));
 }
 
-async function pack() {
-  checkPlatform();
-  await checkTargetNotRunning();
-  await ensureElectronDist();
-
+/* 第 1～5 步：编译、准备打包目录、打包、收尾、替换旧的程序目录 */
+async function buildAndReplace() {
   // 1. 编译（--skip-build：直接用上次编译好的文件，只重新打包）
   if (process.argv.includes('--skip-build')) {
     console.log('⏳ 跳过编译，使用已有的编译结果');
@@ -339,15 +353,35 @@ async function pack() {
     fse.copy(path.join(cwd, 'README.md'), path.join(unpackedDir, 'README.md'))
   ]);
 
-  // 5. 替换旧的程序目录
-  await checkTargetNotRunning();
+  // 5. 替换旧的程序目录（打包的这几分钟里又打开了 48tools 的话，等它退出）
+  await waitTargetNotRunning();
   await rimraf(targetDir);
   await renameWithRetry(unpackedDir, targetDir);
   await Promise.all([rimraf(outputDir), rimraf(wwwDir)]);
+}
 
-  // 6. 恢复开发模式用的主进程代码
+/* 恢复开发模式用的主进程代码（编译时 packages/main/lib 换成了生产版，不恢复的话 node --run dev 起来的是生产版） */
+async function restoreDevMain() {
   console.log('⏳ 恢复开发模式的主进程代码');
   await runScript('dev', path.join(cwd, 'packages/main'));
+}
+
+async function pack() {
+  checkPlatform();
+  await checkTargetNotRunning();
+  await ensureElectronDist();
+
+  try {
+    await buildAndReplace();
+  } catch (err) {
+    // 中途失败也要收拾：删掉打了一半的目录（www 十几 MB、输出目录两百多 MB），主进程代码恢复成开发模式
+    await Promise.all([rimraf(outputDir), rimraf(wwwDir)]).catch(() => undefined);
+    await restoreDevMain().catch((restoreErr) => console.error('❌ 恢复开发模式的主进程代码也失败了：', restoreErr.message ?? restoreErr));
+    throw err;
+  }
+
+  // 6. 恢复开发模式用的主进程代码
+  await restoreDevMain();
 
   // 7. 启动检查
   if (!process.argv.includes('--skip-smoke')) {

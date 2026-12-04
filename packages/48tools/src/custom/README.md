@@ -42,11 +42,11 @@
 | `room/` | 房间消息：聊天记录、未读数、成员名单、在线状态和直播间进出的显示 | 口袋房间消息改成聊天界面；房间的「全部消息」；房间的地址以口袋的聊天频道表为准；关注成员的新消息提示；房间页面拆成几块；房间消息只画一段……共 12 项 | [room/README](room/README.md) |
 | `opinion/` | 舆情监测：从服务器拉成员房间里判出来的事，到提醒线弹提醒 | 舆情监测 | [opinion/README](opinion/README.md) |
 | `transcribe/` | 语音转文字：本机转、服务器转好的拉下来、缓存 | 语音转文字；语音播放条换成自己画的；服务器转好的语音文字拉到本机 | [transcribe/README](transcribe/README.md) |
-| `live/` | 直播：自动抓取、直播结束后下录播、录制格式 | 直播录制断线重连；自动抓取；自动录制保存到 local/pocket48.json 的 liv…；自动抓取改成直播结束后下载录播、切片；自动抓取留着的录播；自动抓取随程序启动……共 7 项 | [live/README](live/README.md) |
+| `live/` | 直播：自动抓取、直播结束后下录播、录制格式 | 直播录制断线重连；自动抓取；自动录制保存到 local/pocket48.json 的 liv…；自动抓取改成直播结束后下载录播、切片；自动抓取留着的录播；自动抓取随程序启动……共 8 项 | [live/README](live/README.md) |
 | `pocket48Record/` | 录播下载页：列表、筛选、出错提示 | 录播列表加载失败提示 | [pocket48Record/README](pocket48Record/README.md) |
 | `download/` | 下载：默认保存位置、文件名、保存对话框 | 音频断点续传；下载速度、剩余时间、进度条；分片下载失败自动重试；停住的分片从断点走代理补完；直连下不来的分片改走口袋48代理；所有录播下载排队……共 9 项 | [download/README](download/README.md) |
 | `downloadQueue/` | 下载队列：所有下载、录制、切片任务的列表和进度 | 下载队列；下载队列的记录保留到重启后 | [downloadQueue/README](downloadQueue/README.md) |
-| `highlight/` | 切片：找爆点、写标题、对字幕、剪、合成、封面 | 切片时给 Gemini 的常识；切片时给 Gemini 的称呼规则；写字幕的提示要求忠于原话；挑爆点再切；先定标题和亮点；封面用哪张图……共 13 项 | [highlight/README](highlight/README.md) |
+| `highlight/` | 切片：找爆点、写标题、对字幕、剪、合成、封面 | 切片时给 Gemini 的常识；切片时给 Gemini 的称呼规则；写字幕的提示要求忠于原话；挑爆点再切；先定标题和亮点；封面用哪张图……共 14 项 | [highlight/README](highlight/README.md) |
 | `bilibili/` | B 站公演：排期、自动录制、弹幕、把录像接起来 | B 站公演自动录制并切片；公演排期；用口袋48 的公演录播做公演切片 | [bilibili/README](bilibili/README.md) |
 | `recap/` | 公演日速报：公演切片做完后做当天的速报 | — | — |
 | `basic/` | 程序自带的那一份提示词、排版、配色和配置（没同步到内容包时用它） | — | [basic/README](basic/README.md) |
@@ -56,7 +56,7 @@
 | `pocket48Proxy/` | 口袋48 专用代理、本机私有配置（local/pocket48.json）、请求那一层 | 口袋48接口走代理、接口默认 20 秒超时；打包后的程序也能找到 local/；直播录制断线重连也走代理；首页「口袋48代理」设置；登录弹窗自动填入 local/pocket48.json 的 to… | [pocket48Proxy/README](pocket48Proxy/README.md) |
 | `pocket48Api/` | 口袋48 接口出错时给用户看的说明 | 首页「口袋48代理」按钮显示代理是否在运行 | [pocket48Api/README](pocket48Api/README.md) |
 | `pocket48Headers/` | 模拟的口袋48 客户端版本和请求头 | 请求头模拟 iOS 口袋48 7.1.48 | [pocket48Headers/README](pocket48Headers/README.md) |
-| `common/` | 几个模块共用的小工具（IndexedDB、等待、读写 JSON、回收站、按系统区分） | 几个模块共用的小工具；按系统区分的几件小事 | [common/README](common/README.md) |
+| `common/` | 几个模块共用的小工具（IndexedDB、等待、读写 JSON、回收站、按系统区分、退出时结束子进程） | 几个模块共用的小工具；按系统区分的几件小事；程序退出时结束还在运行的子进程 | [common/README](common/README.md) |
 | `buildInfo/` | 窗口标题上的版本和提交号 | 窗口标题加「-custom」；打包这台电脑能用的版本（Windows 64 位 / macOS Apple 芯片） | [buildInfo/README](buildInfo/README.md) |
 | `packages/main/src/custom/` | 主进程：托盘、单实例、窗口、代理守护、系统加密 | 启动应用时自动拉起 local/xray 代理并守护；只允许运行一个 48tools；主窗口：默认宽 1280、画好再显示（不闪白屏）、最小化时定时器不…；主窗口、播放器窗口禁止跳到外部网页 / 打开新窗口；开发模式 F5 / Ctrl+R 刷新、F12 开发者工具；macOS 顶部菜单；macOS 从「访达」打开时补 PATH | [main/README](../../../main/src/custom/README.md) |
 | `compat/` | 跟着 Electron、依赖升级要做的兼容；Windows 和 macOS 一套代码 | Electron 从 35 升到 45；macOS 适配 | [compat/README](compat/README.md) |

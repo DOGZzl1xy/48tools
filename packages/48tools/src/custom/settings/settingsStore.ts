@@ -48,12 +48,23 @@ const SECRET_KEYS: Array<keyof CustomSettings> = ['sttGeminiKey', 'sttOpenaiKey'
 const STORAGE_KEY: string = 'CUSTOM_SETTINGS';
 const listeners: Set<() => void> = new Set();
 
+/*
+ * 保存着、但这次解不开的 key（加密后的原样）。macOS 的钥匙串会弹框问能不能用，点了「拒绝」或者关掉弹框就解不开；
+ * 本机临时签名的程序每次重新打包后还会再问一次。以前解不开就当没填，下一次改任何设置时写回去的内容里没有它，key 就永久丢了。
+ * 2026-12-04 改成原样留着、写回去时照旧带上，直到用户重新填写或者清空这一项。Windows 的 DPAPI 不弹框，一般走不到这里
+ */
+let unopened: Partial<Record<keyof CustomSettings, string>> = {};
+
 /* 存进 localStorage 的样子：API key 换成加密后的内容 */
 function seal(settings: CustomSettings): CustomSettings {
   const sealed: Record<string, unknown> = { ...settings };
 
   for (const key of SECRET_KEYS) {
-    if (typeof sealed[key] === 'string') sealed[key] = sealSecret(sealed[key] as string);
+    if (typeof sealed[key] === 'string') {
+      sealed[key] = sealSecret(sealed[key] as string);
+    } else if (unopened[key] !== undefined) {
+      sealed[key] = unopened[key]; // 解不开的那份原样存回去
+    }
   }
 
   return sealed as CustomSettings;
@@ -75,7 +86,8 @@ function read(): CustomSettings {
     const opened: { text?: string; sealed: boolean } = openSecret(value);
 
     if (opened.text === undefined) {
-      delete settings[key]; // 解不开（换了电脑或 Windows 用户）：当成没填，需要重新填一次
+      delete settings[key]; // 解不开（换了电脑或用户、钥匙串没有允许）：先当成没填，但加密的内容留着（见 unopened）
+      unopened[key] = value;
     } else {
       settings[key] = opened.text;
       migrate ||= !opened.sealed; // 以前明文保存的：这次加密后存回去
@@ -108,6 +120,16 @@ export function resolveSetting<K extends keyof CustomSettings>(saved: CustomSett
   return (getPocket48LocalConfig() as CustomSettings)[key];
 }
 
+/* 保存着、但这次解不开的 key（界面上提示「原来的还在」）；见 unopened */
+export function isSecretUnreadable(key: keyof CustomSettings): boolean {
+  return unopened[key] !== undefined;
+}
+
+/* 测试用：清掉解不开的记录 */
+export function resetUnopenedForTest(): void {
+  unopened = {};
+}
+
 /* 某个选项当前生效的值（界面以外的代码用） */
 export function getSetting<K extends keyof CustomSettings>(key: K): CustomSettings[K] {
   return resolveSetting(overrides, key);
@@ -124,6 +146,8 @@ export function setSetting<K extends keyof CustomSettings>(key: K, value: Custom
   }
 
   overrides = next;
+
+  if (SECRET_KEYS.includes(key)) delete unopened[key]; // 重新填了或者清空了：不再留着解不开的那份
 
   writeJson(STORAGE_KEY, seal(next));
 

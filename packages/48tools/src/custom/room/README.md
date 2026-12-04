@@ -56,7 +56,11 @@
 
 成员的队伍和拼音：房间的成员栏、标题、别的成员串门发的消息、首页都显示队伍（沈馨 → NII）；搜索成员可以输入名字、拼音（全拼，或姓和名的首字母）、成员 ID、队伍。数据经过 `services/48/jsdelivrCDN` 的 `requestRoomId` 取：配置了同步服务时来自它维护的那份名单（口袋48 官方的成员总表和公开名单合成，新成员、预备生都有，见「个性化设置的多端同步」一行），没配或者取不到时是原版就在用的公开名单 `roomId.json`；存在本机，一天更新一次。自动抓取选成员、房间里的队伍、搜索、切片时给 Gemini 的名单、在线状态找房间号用的都是这一份
 
-- 代码：`room/memberDirectory.ts`、`room/memberSearch.ts`
+2026-12-04：配了同步服务、拿到的却是公开名单时（服务连不上，或者密钥没有 `members` 权限），以前每次要名单都把公开名单整份重新下载一遍（地址带时间戳，不走缓存）、整份重写进 localStorage；
+在线状态每次发关注清单前都要名单，清单发失败时每 25 秒重试一次，就是每 25 秒下一遍。现在记住上一次去取的时间：这种情况一小时最多试一次（手上一份都没有时 5 分钟）；
+这种一小时一次的重试取回来内容没变就不重写本机存的那一份（正常的一天一次更新照样存，记下时间，重启后不用再取）；内容没变也不通知界面；几处同时要名单时共用一次请求。`services/48/jsdelivrCDN` 原版的代码没动
+
+- 代码：`room/memberDirectory.ts`、`room/memberSearch.ts`；测试 `room/memberDirectory.spec.ts`
 - 接入点：`room/MemberPanel.tsx`、`room/ChatView.tsx`、`home/HomeDashboard.tsx`、`live/AutoGrabOptionsPage.tsx`
 
 ## 在房间里查找
@@ -75,9 +79,15 @@
 
 ## 成员在线状态
 
-成员在线状态：关注的成员头像右下角有一个小点（在线＝主题色实心，离线＝灰色实心，状态未知＝灰色空心圈），鼠标放上去只显示「在线 / 离线 / 状态未知」，不带时间；房间标题里写着当前状态：在线时是「已在线 X 分钟」（不写几点上线），离线时是「离线 · 上次在线 21:16」（不是今天的带上「昨天」或日期），未知只写状态、鼠标放上去有原因；上线、下线会作为一行记录插在房间消息里（不算未读）。数据来自自己部署的在线状态服务，按登录的口袋账号区分：启动时和关注列表变化时把整份关注清单发给服务端（`POST /list`），每 30 秒用 HTTPS 取一次状态（`GET /presence`），启动、断线恢复、电脑睡醒后用 `GET /events` 把错过的上下线补回来。服务地址、密钥、证书指纹只写在本机的 `local/pocket48.json`（`presenceUrl`、`presenceKey`、`presenceCertPin`），不进仓库；没配置就整个不启用。地址必须是 https（http 只允许本机）；先核对证书指纹，再发带密钥的请求。服务连不上、数据过期时显示「状态未知」，不会当成下线。测试窗口（`TEST=true`）只读：照常取状态，但不发关注清单（测试用的数据和平时用的可能是同一个账号，发了会把服务端那份真实的清单整份换掉）
+成员在线状态：关注的成员头像右下角有一个小点（在线＝主题色实心，离线＝灰色实心，状态未知＝灰色空心圈），鼠标放上去只显示「在线 / 离线 / 状态未知」，不带时间；房间标题里写着当前状态：在线时是「已在线 X 分钟」（不写几点上线），离线时是「离线 · 上次在线 21:16」（不是今天的带上「昨天」或日期），未知只写状态、鼠标放上去有原因；上线、下线会作为一行记录插在房间消息里（不算未读）。数据来自自己部署的在线状态服务，按登录的口袋账号区分：启动时和关注列表变化时把整份关注清单发给服务端（`POST /list`），每 25 秒用 HTTPS 取一次状态（`GET /presence`），启动、断线恢复、电脑睡醒后用 `GET /events` 把错过的上下线补回来。服务地址、密钥、证书指纹只写在本机的 `local/pocket48.json`（`presenceUrl`、`presenceKey`、`presenceCertPin`），不进仓库；没配置就整个不启用。地址必须是 https（http 只允许本机）；先核对证书指纹，再发带密钥的请求。服务连不上、数据过期时显示「状态未知」，不会当成下线。测试窗口（`TEST=true`）只读：照常取状态，但不发关注清单（测试用的数据和平时用的可能是同一个账号，发了会把服务端那份真实的清单整份换掉）
 
-- 代码：`room/presenceApi.ts`、`room/presenceWatcher.ts`、`room/presenceStore.ts`、`room/presenceCache.ts`（IndexedDB 的 `custom-room-presence`，每人最多 2000 条）、`room/PresenceDot.tsx`
+2026-12-04：服务器连不上时不再照常每 25 秒问一次。连着失败时间隔拉长：1 分钟、2 分钟，最多 5 分钟，成功一次就回到 25 秒；
+取状态（`GET /presence`）和发关注清单（`POST /list`）各算各的，清单发不上去不耽误取状态。直播间进出记录（`room/liveWatcher.ts`，平时每 30 秒）也一样拉长。
+这台设备的密钥没有 `list` 权限（`POST /list` 返回 403 `forbidden`）时，重试也没用：这次运行里不再发关注清单，在线状态照常取；
+状态面板「服务器」一行写着用不了关注名单，「成员在线状态」一行也写明原因（403 `expired` / `revoked` 是密钥本身的问题，照常按间隔重试）。
+一轮里发清单和取状态都失败时，只标一次「服务不可用」；只是清单没发上去不再把所有人标成「状态未知」，以 `GET /presence` 的结果为准
+
+- 代码：`room/presenceApi.ts`、`room/presenceWatcher.ts`、`room/liveWatcher.ts`（`retryDelayMs`，两边共用）、`room/presenceStore.ts`、`room/presenceCache.ts`（IndexedDB 的 `custom-room-presence`，每人最多 2000 条）、`room/PresenceDot.tsx`；测试 `room/presenceWatcher.spec.ts`、`room/liveWatcher.spec.ts`
 - 接入点：`shell/AppShell.tsx`（启动轮询）、`room/roomStore.ts`（`onFollowChange`）、`room/ChatView.tsx`、`room/MemberPanel.tsx`、`home/HomeDashboard.tsx`、`room/memberDirectory.ts`（名单带上 `account`、`serverId`）、`pocket48Proxy/pocket48Proxy.ts`（本机配置的字段）、`sweet.config.ts`（`tls`）
 
 ## 关注列表的头像用公式照

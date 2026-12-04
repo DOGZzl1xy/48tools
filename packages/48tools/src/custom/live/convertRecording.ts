@@ -2,6 +2,8 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import * as fs from 'node:fs';
 import { promises as fsP } from 'node:fs';
 import * as path from 'node:path';
+import { trackChild } from '../common/childProcesses';
+import { isMac } from '../common/platform';
 import { queueTaskStart, queueTaskProgress, queueTaskEnd } from '../downloadQueue/downloadQueue';
 import { formatBytes } from '../download/formatProgress';
 
@@ -12,7 +14,7 @@ import { formatBytes } from '../download/formatProgress';
  *   - mp4：无损重新封装（不重新编码，很快，大小基本不变）
  *   - mp4-compress：重新编码成 H.264 压缩（口袋48直播码率偏高，一般能小一半以上），音频不动
  * 压缩用的编码器按顺序尝试：配置的 ffmpeg 的 libx264 → 系统 PATH 里 ffmpeg 的 libx264 → Windows 自带的 h264_mf
- * → 都不行就退回无损封装。转换成功并且时长核对一致后才删除原文件，否则保留原文件。
+ * （Mac 上是 h264_videotoolbox）→ 都不行就退回无损封装。转换成功并且时长核对一致后才删除原文件，否则保留原文件。
  * 在 local/pocket48.json 里用 liveRecordFormat 配置（flv / mp4 / mp4-compress），不配置就保持 flv。
  * 接入点：custom/live/liveRecording 在录制结束时调用。
  */
@@ -90,24 +92,32 @@ async function probe(ffprobe: string, file: string): Promise<MediaInfo> {
   }
 }
 
-/* 压缩时依次尝试的编码器 */
-export function encoderCandidates(ffmpeg: string, compress: boolean, info: MediaInfo): Array<Encoder> {
+/**
+ * 压缩时依次尝试的编码器
+ * @param { string } ffmpeg - 配置的 ffmpeg
+ * @param { boolean } compress - 要不要重新编码压缩
+ * @param { MediaInfo } info - 原文件的分辨率、帧率
+ * @param { boolean } [mac] - 是不是 macOS：libx264 都用不了时，Windows 用系统自带的 h264_mf，Mac 用 h264_videotoolbox（h264_mf 只有 Windows 有）
+ */
+export function encoderCandidates(ffmpeg: string, compress: boolean, info: MediaInfo, mac: boolean = isMac): Array<Encoder> {
   const copy: Encoder = { name: '无损封装', ffmpeg, args: ['-c', 'copy'] };
 
   if (!compress) return [copy];
 
   const x264: Array<string> = ['-c:v', 'libx264', '-crf', '23', '-preset', 'fast', '-pix_fmt', 'yuv420p', '-c:a', 'copy'];
-  // h264_mf 只能指定码率：按 分辨率 × 帧率 估算（540×960@20 约 0.9 Mbps）
+  // h264_mf 只能指定码率：按 分辨率 × 帧率 估算（540×960@20 约 0.9 Mbps）。
+  // h264_videotoolbox 也按这个码率（压出来多大心里有数，和 h264_mf 一样；它的 -q:v 和 crf 23 怎么对应没量过）；
+  // 其余参数和切片合成时一样（highlight/highlightEncoder）：-g 250（不加时 12 帧一个关键帧，同样大小画质差很多）、-profile:v high、yuv420p
   const pixelsPerSecond: number = (info.width ?? 720) * (info.height ?? 1280) * (info.fps ?? 20);
   const bitrate: number = Math.round(Math.min(6_000_000, Math.max(500_000, pixelsPerSecond * 0.085)));
+  const system: Encoder = mac
+    ? { name: 'h264_videotoolbox', ffmpeg, args: ['-c:v', 'h264_videotoolbox', '-b:v', String(bitrate), '-g', '250', '-profile:v', 'high', '-pix_fmt', 'yuv420p', '-c:a', 'copy'] }
+    : { name: 'h264_mf', ffmpeg, args: ['-c:v', 'h264_mf', '-b:v', String(bitrate), '-c:a', 'copy'] };
   const list: Array<Encoder> = [{ name: 'libx264', ffmpeg, args: x264 }];
 
   if (ffmpeg !== 'ffmpeg') list.push({ name: 'libx264（系统 ffmpeg）', ffmpeg: 'ffmpeg', args: x264 });
 
-  list.push(
-    { name: 'h264_mf', ffmpeg, args: ['-c:v', 'h264_mf', '-b:v', String(bitrate), '-c:a', 'copy'] },
-    copy
-  );
+  list.push(system, copy);
 
   return list;
 }
@@ -128,7 +138,7 @@ function runEncoder(
   setChild: (child: ChildProcessWithoutNullStreams | null) => void
 ): Promise<void> {
   return new Promise((resolve: () => void, reject: (reason: Error) => void): void => {
-    const child: ChildProcessWithoutNullStreams = spawn(encoder.ffmpeg, [
+    const child: ChildProcessWithoutNullStreams = trackChild(spawn(encoder.ffmpeg, [
       '-y',
       '-v', 'error',
       '-nostats',
@@ -137,7 +147,7 @@ function runEncoder(
       ...encoder.args,
       '-movflags', '+faststart',
       output
-    ], { windowsHide: true });
+    ], { windowsHide: true }), 'ffmpeg（录像转 mp4）');
     const stderr: Array<string> = [];
 
     setChild(child);

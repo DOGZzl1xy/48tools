@@ -10,6 +10,10 @@ import * as process from 'node:process';
 export const isMac: boolean = process.platform === 'darwin';
 export const isWindows: boolean = process.platform === 'win32';
 
+/* 界面文字里的系统名字：删掉的文件去哪里、跟随谁的设置 */
+export const TRASH_NAME: string = isMac ? '废纸篓' : '回收站';
+export const SYSTEM_NAME: string = isMac ? 'macOS' : 'Windows';
+
 /**
  * 快捷键的写法：Windows 上是「Ctrl+K」，macOS 上是「⌘K」。
  * 按键的判断本来就同时认 Ctrl 和 ⌘（event.ctrlKey || event.metaKey），这里只管显示。

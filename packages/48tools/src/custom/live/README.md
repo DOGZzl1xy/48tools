@@ -51,3 +51,10 @@
 
 - 代码：`live/AutoGrabOptionsPage.tsx`
 - 接入点：`pages/48/Index.tsx` 的 `LiveOptions` 路由
+
+## Mac 上压缩录像的备用编码器
+
+Mac 上压缩录像的备用编码器（2026-12-04）：录完压缩成 mp4（`mp4-compress`）时，libx264 都用不了（配置的 ffmpeg 和 PATH 上的都没有）就用系统自带的编码器。以前不分系统都试 Windows 的 `h264_mf`，Mac 上没有它，直接退回无损封装、不压缩；现在 Mac 上用 `h264_videotoolbox`：码率和 h264_mf 一样按分辨率 × 帧率估算（540×960@20 约 0.9 Mbps），`-g 250`、`-profile:v high`、`yuv420p` 和切片合成时一样（`highlight/highlightEncoder.ts`）。Windows 不变
+
+- 代码：`live/convertRecording.ts`（`encoderCandidates`）
+- 接入点：无（`live/liveRecording.ts` 录完调用，和以前一样）

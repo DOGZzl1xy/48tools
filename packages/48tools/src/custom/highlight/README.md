@@ -55,7 +55,7 @@
 
 切片合成优先用显卡（用户 2026-11-27 要的：这台电脑 CPU 一般、显卡好，渲染的压力尽量交给显卡）：成片的画面用 NVIDIA 的 `h264_nvenc` 编码，录播的解码也交给显卡（`-hwaccel cuda`）；没有能用的显卡编码就用 CPU（`libx264`），和以前一样。程序先真的编几帧试一下显卡能不能用（每次运行试一次）；试的时候能用、真合成时却失败了，这一次立刻用 CPU 重做，切片不会失败，连着两次以后这次运行都用 CPU。进度里写着这次用的是哪个：「合成（显卡）」「合成（CPU）」。缩放、叠底图、压字幕、响度这些滤镜还在 CPU 上（字幕只能在 CPU 上画）。在这台机器上量的（60 秒的公演切片）：CPU 39.4 秒、占 CPU 225 秒、47 MB；显卡 12.6 秒、占 CPU 43 秒、77 MB，画质差不多（SSIM 0.99），文件大六成左右。以前一直是 CPU：2026-11-23 量过一次，只问了要不要换，没有做。环境变量 `HIGHLIGHT_ENCODER=cpu` / `gpu` 可以强制；单元测试里默认 CPU。别处的压缩（直播录制转码、公演录像接起来时的重编）没有动
 
-Mac（2026-12-04 加的）：用 Apple 的 `h264_videotoolbox`，画质参数 `-q:v`，在 M4 上用三段 1080p 录像和 CPU 比 SSIM 定的：q 80 ≈ crf 20（渲染），q 85 ≈ crf 18（改标题）。同样画质文件是 CPU 编码的好几倍大（50 秒约 8 MB，CPU 不到 1 MB）；照成片版式 50 秒：CPU 9.8 秒、占 CPU 48 秒；显卡 6.7 秒、占 CPU 6 秒。显卡解码（`-hwaccel videotoolbox`）量过没快，Mac 上不用。显卡能不能用和别的本机能力一起显示在状态面板（[capability/](../capability/README.md)）
+Mac（2026-12-04 加的）：用 Apple 的 `h264_videotoolbox`，画质参数 `-q:v`，在 M4 上用三段 1080p 录像和 CPU 比 SSIM 定的：q 80 ≈ crf 20（渲染），q 85 ≈ crf 18（改标题）。要加 `-g 250`（2026-12-04 发现的：VideoToolbox 不加时 12 帧一个关键帧，20 秒的 1080p 同样画质 9.0 MB，加了 1.4 MB，只比 CPU 的 0.9 MB 大四成；加 B 帧反而更大）；照成片版式 50 秒：CPU 9.8 秒、占 CPU 48 秒；显卡 6.7 秒、占 CPU 6 秒。显卡解码（`-hwaccel videotoolbox`）量过没快，Mac 上不用。显卡能不能用和别的本机能力一起显示在状态面板（[capability/](../capability/README.md)）
 
 - 代码：`highlight/highlightEncoder.ts`（`pickEncoder`、`runEncode`、`encodeArgs`、`decodeArgs`、`GPU_ENCODER`）
 - 接入点：`highlight/highlightPipeline.ts`（`renderClip`、`retitleClip`）
@@ -94,3 +94,10 @@ Mac（2026-12-04 加的）：用 Apple 的 `h264_videotoolbox`，画质参数 `-
 
 - 代码：`highlight/highlightAssCore.ts`（`AUDIO_GAP_FILTER`、`segmentFilters` 的 `fillGaps`）
 - 接入点：`highlight/highlightPipeline.ts`（`scriptAndCut`、`findHighlights`、`writeClip`、`renderClip`）、`highlight/highlightStageCore.ts`（`stageRenderFilter`）、`highlight/highlightStageTiming.ts`（`lowBandLevels`）、`highlight/highlightDraft.ts`（`newDraft`）、`highlight/highlightTypes.ts`（`ClipDraft.filled`）
+
+## ffmpeg 出错时说清楚为什么
+
+ffmpeg 出错时说清楚为什么（2026-12-04）：以前只报 ffmpeg 打印的最后一行，ffmpeg 9 的最后一行常常是「Conversion failed!」「Error opening output files: …」这种套话，真正的原因在前面几行。现在跳过这些套话（还有进度、输入输出的信息），报最后 2～3 行有用的（`[out#0/mp4 @ 0x…]` 里的内存地址去掉，重复的只留一行，有长度上限），常见的系统原因前面加上中文说明：磁盘满了；没有权限写这个文件夹（Mac 上说到「系统设置 → 隐私与安全性 → 文件和文件夹」里允许 48tools，Windows 上提一句文件可能正被别的程序打开着）；文件或文件夹不存在（移动硬盘没插？）。哪些行算套话是照 ffmpeg 9.1 实际的输出定的。完整的最后 40 行和这次的参数用 `console.error` 记在控制台里，以后查得到（试显卡能不能用时失败也会记一笔，是正常的）。报错还是以「ffmpeg 出错：」开头
+
+- 代码：`highlight/highlightFfmpeg.ts`（`ffmpegErrorDetail`）
+- 接入点：`highlight/highlightFfmpeg.ts`（`runFfmpeg`；用它的地方都跟着变：切片、公演录像接起来、速报、本地打轴前转 wav）

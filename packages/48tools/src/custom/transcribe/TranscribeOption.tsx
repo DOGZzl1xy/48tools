@@ -1,7 +1,8 @@
 import { Fragment, useState, type ReactElement, type ReactNode, type ChangeEvent, type Dispatch as D, type SetStateAction as S } from 'react';
 import { Button, Input, Segmented, Switch, Typography } from 'antd';
 import { getPocket48LocalConfig } from '../pocket48Proxy/pocket48Proxy';
-import { useSettingOverrides, setSetting, resolveSetting, type CustomSettings, type SttProvider } from '../settings/settingsStore';
+import { useSettingOverrides, setSetting, resolveSetting, isSecretUnreadable, type CustomSettings, type SttProvider } from '../settings/settingsStore';
+import { isMac } from '../common/platform';
 import Row from '../settings/SettingsRow';
 import { resolveSttConfig } from './transcribeStore';
 import { testSttConfig, sttDefaults, TranscribeError, type SttConfig } from './transcribeApi';
@@ -78,9 +79,13 @@ function TranscribeOption(props: {}): ReactElement {
       <Row label="接口类型" hint="语音会发给这里配置的服务商来识别，转好的文字存在本机，同一条语音只转一次。转过的语音文件也存一份在本机，保留 6 个月。">
         <Segmented options={ providerOptions } value={ config.provider } onChange={ handleProviderChange } />
       </Row>
-      <Row label="API key" hint="只保存在这台电脑上（用 Windows 的加密功能加密后保存），只会发给下面的接口地址。">
+      <Row label="API key"
+        hint={ isSecretUnreadable(names.key)
+          ? `保存的 key 这次解不开（${ isMac ? '钥匙串没有允许' : '换了电脑或用户' }），原来那份还留着：${ isMac ? '重启 48tools，钥匙串问的时候点「始终允许」；' : '' }或者重新填一次。`
+          : `只保存在这台电脑上（用${ isMac ? '钥匙串' : ' Windows 的加密功能' }加密后保存），只会发给下面的接口地址。` }
+      >
         <Input.Password value={ overrides[names.key] ?? '' }
-          placeholder={ fromFile ? '已从 local/pocket48.json 读取' : '没有填写' }
+          placeholder={ isSecretUnreadable(names.key) ? '解不开，原来的还在（见上面）' : (fromFile ? '已从 local/pocket48.json 读取' : '没有填写') }
           autoComplete="off"
           spellCheck={ false }
           onChange={ handleChange(names.key) }

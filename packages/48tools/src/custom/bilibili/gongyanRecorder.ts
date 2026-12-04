@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import { promises as fsP } from 'node:fs';
 import * as path from 'node:path';
 import { getFFmpeg } from '../../utils/utils';
+import { trackChild } from '../common/childProcesses';
 import { queueTaskStart, queueTaskProgress, queueTaskEnd } from '../downloadQueue/downloadQueue';
 import { clock } from '../highlight/highlightTime';
 import { addSync, progressSeconds, type SyncSample } from '../highlight/highlightStageSync';
@@ -61,14 +62,6 @@ const SYNC_SAVE_MS: number = 5 * 60_000;   // 对时记录多久往 manifest.jso
 const UA: string = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 
 const running: Map<string, () => void> = new Map(); // liveId → 停止
-const children: Set<ChildProcessWithoutNullStreams> = new Set();
-
-// 程序退出（界面关掉）时把正在录的 ffmpeg 一起结束：不然它会留在后台接着写，重启后接着录时两个一起写
-if (typeof window !== 'undefined') {
-  window.addEventListener('beforeunload', (): void => {
-    for (const child of children) child.kill();
-  });
-}
 
 export function isGongyanRecording(liveId?: string): boolean {
   return liveId ? running.has(liveId) : running.size > 0;
@@ -88,7 +81,8 @@ function recordPart(
   url: string, file: string, setChild: (child: ChildProcessWithoutNullStreams | null) => void, onTime: (seconds: number) => void
 ): Promise<string> {
   return new Promise((resolve: (log: string) => void): void => {
-    const child: ChildProcessWithoutNullStreams = spawn(getFFmpeg(), [
+    // 程序退出（界面关掉）时把正在录的 ffmpeg 一起结束（trackChild）：不然它会留在后台接着写，重启后接着录时两个一起写
+    const child: ChildProcessWithoutNullStreams = trackChild(spawn(getFFmpeg(), [
       '-hide_banner', '-loglevel', 'error', '-nostats', '-progress', 'pipe:1',
       '-rw_timeout', '15000000', // 15 秒收不到数据就当断了
       '-user_agent', UA,
@@ -96,12 +90,10 @@ function recordPart(
       '-i', url,
       '-map', '0:v:0?', '-map', '0:a:0?', '-c', 'copy', '-f', 'mpegts',
       '-y', file
-    ], { windowsHide: true });
+    ], { windowsHide: true }), 'ffmpeg（公演录制）');
     const log: Array<string> = [];
 
     setChild(child);
-    children.add(child);
-    child.on('exit', (): unknown => children.delete(child));
     child.stdout.on('data', (data: Buffer): void => {
       const seconds: number | undefined = progressSeconds(data.toString());
 

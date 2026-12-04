@@ -18,6 +18,7 @@ import {
   DownloadOutlined as IconDownloadOutlined,
   ControlOutlined as IconControlOutlined
 } from '@ant-design/icons';
+import { isImeEnter } from '../common/util';
 import { shellNavGroups, type ShellNavGroup, type ShellNavItem } from './navConfig';
 import { useShellState, setPaletteOpen, setQueueOpen, type ShellState } from './shellStore';
 
@@ -99,7 +100,7 @@ function CommandPalette(props: {}): ReactElement {
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
       setIndex((prev: number): number => Math.max(0, prev - 1));
-    } else if (event.key === 'Enter') {
+    } else if (event.key === 'Enter' && !isImeEnter(event)) {
       event.preventDefault();
       handleGo(results[Math.min(index, results.length - 1)]);
     }

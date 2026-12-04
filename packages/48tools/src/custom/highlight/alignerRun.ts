@@ -4,6 +4,7 @@ import { promises as fsP } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as process from 'node:process';
+import { trackChild } from '../common/childProcesses';
 import { localAppDataDir } from '../common/platform';
 import { runFfmpeg, detectSilences } from './highlightFfmpeg';
 import { HighlightStopped } from './highlightGemini';
@@ -65,7 +66,7 @@ export function runTool(command: string, args: Array<string>, cwd: string, signa
       return;
     }
 
-    const child: ChildProcessWithoutNullStreams = spawn(command, args, { cwd, windowsHide: true });
+    const child: ChildProcessWithoutNullStreams = trackChild(spawn(command, args, { cwd, windowsHide: true }), path.basename(command));
     const out: Array<Buffer> = [];
     let err: string = '';
 

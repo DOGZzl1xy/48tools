@@ -19,11 +19,12 @@ import { shortName } from './highlightTime';
 import type { ShowInfo } from './highlightShow';
 import type { Show } from './showStore';
 import { cancelShow, deleteReplay, removeShow, replayFiles, type ReplayFile } from './pickTask';
+import { TRASH_NAME } from '../common/platform';
 
 /**
  * 切片页面里一场录播的操作（用户 2026-11-23 要的）：左边的列表右键、右上角的「更多」都是这一套。
  * 取消切片：不打算切时用，正在切的会停下来，自动抓取的那一项也跟着结束，不会一直挂着；清单留着，以后还能回来切。
- * 删除完整录播：把本机的录播文件放进回收站；删之前列出是哪些文件。
+ * 删除完整录播：把本机的录播文件放进回收站（macOS 叫废纸篓）；删之前列出是哪些文件。
  */
 export interface ShowActions {
   openFolder(show: Show): void;
@@ -77,7 +78,7 @@ export function useShowActions(): ShowActions {
                   alsoDelete = event.target.checked;
                 } }
                 >
-                  同时删除本地的完整录播（{ sizeOf(files) }，放进回收站）
+                  同时删除本地的完整录播（{ sizeOf(files) }，放进{ TRASH_NAME }）
                 </Checkbox>
               ) : null
             }
@@ -89,7 +90,7 @@ export function useShowActions(): ShowActions {
           try {
             await cancelShow(dir, info);
             alsoDelete && await deleteReplay(dir, info);
-            messageApi.success(alsoDelete ? '已取消切片，录播放进回收站了' : '已取消切片');
+            messageApi.success(alsoDelete ? `已取消切片，录播放进${ TRASH_NAME }了` : '已取消切片');
           } catch (err) {
             messageApi.error(reasonOf(err));
           }
@@ -106,7 +107,7 @@ export function useShowActions(): ShowActions {
             <ul className="picks-files">
               { files.map((file: ReplayFile): ReactElement => <li key={ file.path } title={ file.path }><span>{ file.name }</span><small>{ formatBytes(file.size) }</small></li>) }
             </ul>
-            <p className="mt-[8px] mb-0">放进回收站，切片和爆点清单不动。{ deleteNote(info) }</p>
+            <p className="mt-[8px] mb-0">放进{ TRASH_NAME }，切片和爆点清单不动。{ deleteNote(info) }</p>
           </div>
         ),
         okText: '删除录播',
@@ -115,7 +116,7 @@ export function useShowActions(): ShowActions {
         async onOk(): Promise<void> {
           try {
             await deleteReplay(dir, info);
-            messageApi.success('录播放进回收站了');
+            messageApi.success(`录播放进${ TRASH_NAME }了`);
           } catch (err) {
             messageApi.error(reasonOf(err));
           }

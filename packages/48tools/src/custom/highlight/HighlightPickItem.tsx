@@ -16,7 +16,7 @@ import { basisOf } from './highlightDraft';
 import { DISPUTE_TAG } from './highlightDispute';
 import { isRestyled, readyToRender, type ShowInfo, type ShowItem } from './highlightShow';
 import { useDraftField, type DraftField } from './useDraftField';
-import DraftPanel, { TITLE_MAX } from './DraftPanel';
+import DraftPanel, { TITLE_MAX, blurOnEnter } from './DraftPanel';
 import type { ClipDraft, StageKind } from './highlightTypes';
 
 /**
@@ -139,7 +139,7 @@ function HighlightPickItem(props: HighlightPickItemProps): ReactElement {
                   disabled={ locked }
                   onChange={ title.onChange }
                   onBlur={ title.onBlur }
-                  onPressEnter={ (event: { currentTarget: HTMLInputElement }): void => event.currentTarget.blur() }
+                  onPressEnter={ blurOnEnter }
                 />
               )
             }

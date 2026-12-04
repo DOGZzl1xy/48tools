@@ -60,7 +60,7 @@ export function tuneWindowOptions(options: BrowserWindowConstructorOptions, isDa
   };
 }
 
-/* 页面画好后再显示窗口；万一一直没画好，3 秒后也显示出来。切换明暗主题时同步右上角系统按钮的颜色 */
+/* 页面画好后再显示窗口；万一一直没画好，3 秒后也显示出来。切换明暗主题时同步窗口底色（Windows 上还有右上角系统按钮的颜色） */
 export function showWhenReady(win: BrowserWindow): void {
   let shown: boolean = false;
 
@@ -74,16 +74,21 @@ export function showWhenReady(win: BrowserWindow): void {
   function handleThemeUpdated(): void {
     if (win.isDestroyed()) return;
 
-    try {
-      win.setTitleBarOverlay(overlayOptions(nativeTheme.shouldUseDarkColors));
-      win.setBackgroundColor(nativeTheme.shouldUseDarkColors ? BG_DARK : BG_LIGHT);
-    } catch { /* 没有启用标题栏覆盖层的平台 */ }
+    win.setBackgroundColor(nativeTheme.shouldUseDarkColors ? BG_DARK : BG_LIGHT);
+
+    // setTitleBarOverlay 只有 Windows 有；macOS 的红黄绿按钮自己跟着系统变色
+    if (platform === 'win32') {
+      try {
+        win.setTitleBarOverlay(overlayOptions(nativeTheme.shouldUseDarkColors));
+      } catch { /* 没有启用标题栏覆盖层 */ }
+    }
   }
 
   win.once('ready-to-show', show);
   setTimeout(show, 3_000);
 
-  if (platform === 'win32') {
+  // macOS 也要跟：不然「跟随系统」时晚上系统变深色，窗口底色还是浅的，拖动改大小时边上露出白边
+  if (platform === 'win32' || platform === 'darwin') {
     nativeTheme.on('updated', handleThemeUpdated);
     win.once('closed', (): void => {
       nativeTheme.off('updated', handleThemeUpdated);

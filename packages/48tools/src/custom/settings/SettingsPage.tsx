@@ -26,7 +26,7 @@ import TimeZoneOption from '../time/TimeZoneOption';
 import PackStatusRow from '../sync/PackStatusRow';
 import { safeOpenExternal } from '../security/safeOpenExternal';
 import { resolveLocalDir } from '../download/defaultSaveDir';
-import { isMac } from '../common/platform';
+import { isMac, SYSTEM_NAME } from '../common/platform';
 import {
   useSettingOverrides,
   resolveSetting,
@@ -210,7 +210,7 @@ function SettingsPage(props: {}): ReactElement {
 
       <section id="settings-look">
         <h2>外观</h2>
-        <Row label="明暗主题" hint="浅色、深色，或者跟随 Windows 的设置。">
+        <Row label="明暗主题" hint={ `浅色、深色，或者跟随 ${ SYSTEM_NAME } 的设置。` }>
           <Segmented options={ themeOptions } value={ theme ?? 'system' } onChange={ (value: ThemeValue): void => changeTheme?.(value) } />
         </Row>
         <Row label="主题色" hint="按钮、选中状态、链接、进行中的颜色。SII 蓝、NII 紫、HII 橙、X 绿是团队色。">

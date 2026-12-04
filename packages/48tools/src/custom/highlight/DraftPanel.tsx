@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { webUtils } from 'electron';
-import { Fragment, useState, type DragEvent, type ReactElement, type Dispatch as D, type SetStateAction as S } from 'react';
+import { Fragment, useState, type DragEvent, type KeyboardEvent, type ReactElement, type Dispatch as D, type SetStateAction as S } from 'react';
 import { App, Button, Image, Input, Popconfirm, Radio, Segmented, Spin, Typography, type RadioChangeEvent } from 'antd';
 import type { useAppProps } from 'antd/es/app/context';
 import {
@@ -26,6 +26,7 @@ import { highlightOf, isRestyled, type ShowInfo, type ShowItem } from './highlig
 import { useCoverPreview, type CoverPreview } from './coverPreview';
 import { useDraftField, type DraftField } from './useDraftField';
 import { clock } from './highlightTime';
+import { isImeEnter } from '../common/util';
 import DraftPlayer from './DraftPlayer';
 import type { CaptionLine, ClipDraft, Highlight } from './highlightTypes';
 
@@ -35,6 +36,11 @@ import type { CaptionLine, ClipDraft, Highlight } from './highlightTypes';
  * 渲染完还能回来改标题、亮点、封面的画面，点「重做标题和封面」只换那一条，不用重新渲染。
  */
 export const TITLE_MAX: number = 40;
+/* 回车就是改完了（失焦时保存）；打拼音时按回车上屏字母不算 */
+export function blurOnEnter(event: KeyboardEvent<HTMLInputElement>): void {
+  if (!isImeEnter(event)) event.currentTarget.blur();
+}
+
 const OWN_VALUE: string = ' own'; // 「自己写」那一项的值；标题开头不会有空格，不会和 Gemini 起的撞上
 
 interface TextRowProps {
@@ -64,7 +70,7 @@ function TextRow(props: TextRowProps): ReactElement {
         disabled={ locked }
         onChange={ field.onChange }
         onBlur={ field.onBlur }
-        onPressEnter={ (event: { currentTarget: HTMLInputElement }): void => event.currentTarget.blur() }
+        onPressEnter={ blurOnEnter }
       />
       { onRemove ? <Button type="text" size="small" icon={ <IconCloseOutlined /> } aria-label={ `删掉：${ value }` } disabled={ locked } onClick={ onRemove } /> : null }
     </div>
@@ -89,7 +95,7 @@ function CaptionRow(props: { readonly line: CaptionLine; readonly at: number; re
         disabled={ locked }
         onChange={ field.onChange }
         onBlur={ field.onBlur }
-        onPressEnter={ (event: { currentTarget: HTMLInputElement }): void => event.currentTarget.blur() }
+        onPressEnter={ blurOnEnter }
       />
     </div>
   );
@@ -148,7 +154,7 @@ function TitlePicker(props: { readonly draft: ClipDraft; readonly locked: boolea
           disabled={ locked }
           onChange={ field.onChange }
           onBlur={ field.onBlur }
-          onPressEnter={ (event: { currentTarget: HTMLInputElement }): void => event.currentTarget.blur() }
+          onPressEnter={ blurOnEnter }
         />
       </div>
     </Radio.Group>

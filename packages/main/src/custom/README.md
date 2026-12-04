@@ -21,7 +21,7 @@ macOS 上（2026-12-04）：`local/xray/` 里可以只放 `config.json`，程序
 
 ## 主窗口：默认宽 1280、画好再显示（不闪白屏）、最小化时定时器不…
 
-主窗口：默认宽 1280、画好再显示（不闪白屏）、最小化时定时器不降频、缓存编译后的脚本；Windows 和 macOS 都隐藏系统标题栏，由界面画（macOS 的红黄绿按钮挪到和标题栏一样高的正中间）
+主窗口：默认宽 1280、画好再显示（不闪白屏）、最小化时定时器不降频、缓存编译后的脚本；Windows 和 macOS 都隐藏系统标题栏，由界面画（macOS 的红黄绿按钮挪到和标题栏一样高的正中间）；切换明暗时窗口底色跟着变（2026-12-04 起 macOS 也跟，以前只有 Windows 跟，Mac 上晚上系统变深色后拖动窗口边上会露白）
 
 - 代码：`packages/main/src/custom/windowTuning.mts`
 - 接入点：`packages/main/src/ProcessWindow.mts`

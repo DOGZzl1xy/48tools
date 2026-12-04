@@ -1,13 +1,11 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { parse, type ParsedPath } from 'node:path';
-import * as process from 'node:process';
 import { requestLiveRoomInfo } from '@48tools-api/48';
 import { setPocket48ProxyForWorker } from '../../../../../custom/pocket48Proxy/pocket48Proxy';
 import { LiveReconnect, pushCapped } from '../../../../../custom/live/liveReconnect';
 import type { _UtilObject } from '../../../../../../../main/src/logProtocol/logTemplate/ffmpeg.mjs';
 import { _ffmpegLogProtocol } from '../../../../../utils/logProtocol/logActions';
 
-const isMacOS: boolean = process.platform === 'darwin';
 let _stdout: Array<string> = [];
 
 /**
@@ -39,10 +37,6 @@ let isKilled: boolean = false; // 手动结束
 let retryIndex: number = 0;
 let reconnect: LiveReconnect | undefined; // 断线重连（custom/live/liveReconnect）
 
-function formatCommend(t: string): string {
-  return isMacOS ? `"${ t }"` : t;
-}
-
 /* 下载 */
 function download(workerData: WorkerEventData, isRetry?: boolean): void {
   const { ffmpeg, playStreamPath, filePath }: WorkerEventData = workerData;
@@ -58,13 +52,15 @@ function download(workerData: WorkerEventData, isRetry?: boolean): void {
     '-rw_timeout',
     `${ (1_000 ** 2) * 60 * 5 }`,
     '-i',
-    formatCommend(playStreamPath),
+    playStreamPath,
     '-c',
     'copy',
-    formatCommend(filePath2)
+    filePath2
   ];
 
-  child = spawn(formatCommend(ffmpeg), ffmpegArgs, { shell: isMacOS });
+  // custom：原版在 macOS 上经过 shell（参数加双引号）启动，直播标题里的 $、反引号会被 shell 展开甚至执行，
+  // 文件名变了以后录完找不到文件。现在两个系统都直接启动 ffmpeg（不经过 shell，参数原样传），见 custom/compat
+  child = spawn(ffmpeg, ffmpegArgs);
   reconnect ??= new LiveReconnect({
     liveId: workerData.liveId,
     getUrl: (): string => workerData.playStreamPath,

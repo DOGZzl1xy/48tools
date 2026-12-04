@@ -42,7 +42,7 @@ describe('合成用的编码器', (): void => {
   });
 
   test('参数：Mac 用 h264_videotoolbox（q 80 / 85），不用显卡解码', (): void => {
-    expect(encodeArgs('gpu', 'render', 'videotoolbox').join(' ')).toBe('-c:v h264_videotoolbox -q:v 80 -profile:v high -pix_fmt yuv420p');
+    expect(encodeArgs('gpu', 'render', 'videotoolbox').join(' ')).toBe('-c:v h264_videotoolbox -q:v 80 -g 250 -profile:v high -pix_fmt yuv420p');
     expect(encodeArgs('gpu', 'retitle', 'videotoolbox').join(' ')).toContain('-q:v 85');
     expect(decodeArgs('gpu', 'videotoolbox')).toEqual([]);
   });

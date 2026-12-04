@@ -1,5 +1,5 @@
 import type { OpenDialogReturnValue } from 'electron';
-import { useEffect, useState, type ReactElement, type Dispatch as D, type SetStateAction as S } from 'react';
+import { useEffect, useState, type KeyboardEvent, type ReactElement, type Dispatch as D, type SetStateAction as S } from 'react';
 import { useDispatch } from 'react-redux';
 import type { Dispatch } from '@reduxjs/toolkit';
 import { App, Button, Input, InputNumber, Select, Space, Switch, Typography } from 'antd';
@@ -12,6 +12,7 @@ import { IDBSavePocket48LiveOptions } from '../../pages/48/reducers/pocket48';
 import type { Pocket48LiveAutoGrabOptions } from '../../pages/48/types';
 import { backButtonProps } from '../theme/backButton';
 import Row from '../settings/SettingsRow';
+import { isImeEnter } from '../common/util';
 import { useSettingOverrides, resolveSetting, setSetting, type CustomSettings } from '../settings/settingsStore';
 import { useRoomState, type RoomState, type RoomMember } from '../room/roomStore';
 import { useMemberDirectory, loadMemberDirectory, type DirectoryState } from '../room/memberDirectory';
@@ -168,7 +169,9 @@ function AutoGrabOptionsPage(props: {}): ReactElement {
             <Input value={ custom }
               placeholder="名单里没有的：输入名字或成员 ID（多个用逗号隔开）"
               onChange={ (event: { target: { value: string } }): void => setCustom(event.target.value) }
-              onPressEnter={ handleAddCustom }
+              onPressEnter={ (event: KeyboardEvent<HTMLInputElement>): void => {
+                if (!isImeEnter(event)) handleAddCustom();
+              } }
             />
             <Button disabled={ custom.trim() === '' } onClick={ handleAddCustom }>加入</Button>
           </Space.Compact>

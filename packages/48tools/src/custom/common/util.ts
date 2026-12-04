@@ -24,3 +24,13 @@ export function writeJson(key: string, value: unknown): void {
     }
   } catch { /* 存不进去（比如空间满了）不影响使用 */ }
 }
+
+/**
+ * 这次回车是不是输入法在确认候选字（打拼音时按回车上屏英文字母）：这种回车不能当成「确定」。
+ * Chrome 在 Mac 和 Windows 上都会把这个回车也报成 key === 'Enter'，只能看 isComposing / keyCode 229 区分。
+ */
+export function isImeEnter(event: { nativeEvent: KeyboardEvent } | KeyboardEvent): boolean {
+  const native: KeyboardEvent = 'nativeEvent' in event ? event.nativeEvent : event;
+
+  return native.isComposing || native.keyCode === 229;
+}

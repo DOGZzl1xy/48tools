@@ -4,6 +4,7 @@ import { promises as fsP } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as process from 'node:process';
+import { trackChild } from '../common/childProcesses';
 import { isMac } from '../common/platform';
 import { HighlightStopped } from './highlightGemini';
 import type { FontSet } from './highlightAss';
@@ -20,6 +21,77 @@ export interface RunOptions {
 }
 
 const STDERR_LIMIT: number = 400_000;
+const ERROR_LINES: number = 3;        // 出错时报告最后几行有用的
+const ERROR_LINE_LENGTH: number = 200;
+const ERROR_LENGTH: number = 360;
+const LOG_LINES: number = 40;         // 出错时在控制台记下最后这么多行
+
+/*
+ * 不是原因的行：ffmpeg 失败时最后打印的套话（真正的原因在它们前面，ffmpeg 7 以后这种行很多），以及普通的信息、进度。
+ * 照 ffmpeg 9.1 实际的输出定的（输出文件夹不存在、没有权限、字幕文件找不到、编码器打不开）
+ */
+const NOT_CAUSE: Array<RegExp> = [
+  /^Conversion failed!?$/i,
+  // 「Error opening output file x.mp4.」「Error opening output files: …」；前面带 [out#0/mp4 @ …] 的那一行才是真正的原因，留着
+  /^Error opening (?:input|output) files?(?:[ :.]|$)/i,
+  /Task finished with error/i,
+  /Terminating thread with (?:error|return code)/i,
+  /Could not open encoder before EOF/i,
+  /Error sending frames to consumers/i,
+  /Nothing was written into output file/i,
+  /^Exiting normally, received signal/i,
+  /^Press \[q\] to stop/i,
+  /^(?:Input|Output) #\d|^Stream (?:#|mapping:)|^Duration: |^Metadata:$/, // 输入输出的信息
+  /^(?:frame|size)=\s*\S+/i,                // 进度
+  /video:\S+\s+audio:\S+\s+subtitle:/i      // 结束时的统计
+];
+
+/* 常见的系统原因 → 给人看的说明（按顺序找，用第一个） */
+function causeHint(text: string, mac: boolean): string | undefined {
+  if (/No space left on device/i.test(text)) return '磁盘满了';
+
+  if (/Permission denied|Operation not permitted/i.test(text)) {
+    return mac
+      ? '没有权限写这个文件夹（到 系统设置 → 隐私与安全性 → 文件和文件夹 里允许 48tools）'
+      : '没有权限写这个文件夹（或者文件正被别的程序打开着）';
+  }
+
+  if (/No such file or directory/i.test(text)) return '文件或文件夹不存在（移动硬盘没插？）';
+
+  return undefined;
+}
+
+function stderrLines(stderr: string): Array<string> {
+  return stderr.split(/\r?\n|\r/).map((line: string): string => line.trim()).filter((line: string): boolean => line !== '');
+}
+
+/**
+ * ffmpeg 失败时报告什么：最后 2～3 行有用的（跳过「Conversion failed!」这种套话，
+ * 「[out#0/mp4 @ 0x…]」里的内存地址去掉，重复的只留一行），前面加上常见原因的中文说明（磁盘满了、没有权限、文件不存在）。
+ * 以前只报最后一行，ffmpeg 9 的最后一行常常就是套话，看不出为什么失败
+ * @param { string } stderr - ffmpeg 打印在 stderr 上的内容
+ * @param { number | null } code - 退出码
+ * @param { boolean } [mac] - 是不是 macOS（说明里写去哪里给权限）
+ */
+export function ffmpegErrorDetail(stderr: string, code: number | null, mac: boolean = isMac): string {
+  const lines: Array<string> = stderrLines(stderr).slice(-LOG_LINES)
+    .map((line: string): string => line.replace(/\[([^\]@]+?) @ (?:0x)?[0-9a-f]+\]/gi, '[$1]'));
+  const useful: Array<string> = lines.filter((line: string): boolean => !NOT_CAUSE.some((pattern: RegExp): boolean => pattern.test(line)));
+  // 全是套话时退回到最后两行
+  const source: Array<string> = useful.length > 0 ? useful : lines.slice(-2);
+  const picked: Array<string> = [];
+
+  for (let i: number = source.length - 1; i >= 0 && picked.length < ERROR_LINES; i--) {
+    const line: string = source[i].slice(0, ERROR_LINE_LENGTH);
+
+    if (!picked.includes(line)) picked.unshift(line);
+  }
+
+  const detail: string = picked.length > 0 ? picked.join('；').slice(0, ERROR_LENGTH) : `退出码 ${ code }`;
+  const hint: string | undefined = causeHint(lines.join('\n'), mac);
+
+  return hint ? `${ hint }。${ detail }` : detail;
+}
 
 /**
  * 运行 ffmpeg，返回它打印在 stderr 上的内容
@@ -35,8 +107,9 @@ export function runFfmpeg(ffmpeg: string, args: Array<string>, options: RunOptio
       return;
     }
 
-    const child: ChildProcessWithoutNullStreams = spawn(ffmpeg, args, { cwd: options.cwd, windowsHide: true });
+    const child: ChildProcessWithoutNullStreams = trackChild(spawn(ffmpeg, args, { cwd: options.cwd, windowsHide: true }), 'ffmpeg');
     let stderr: string = '';
+    let failed: boolean = false; // 已经报过 error 了（比如找不到 ffmpeg：之后还会来一个退出码 -2 的 close）
 
     function handleAbort(): void {
       child.kill();
@@ -52,6 +125,7 @@ export function runFfmpeg(ffmpeg: string, args: Array<string>, options: RunOptio
       stderr = (stderr + data.toString('utf8')).slice(-STDERR_LIMIT);
     });
     child.on('error', (err: NodeJS.ErrnoException): void => {
+      failed = true;
       options.signal?.removeEventListener('abort', handleAbort);
       reject(err.code === 'ENOENT' ? new Error('找不到 FFmpeg，请先在「设置 → 工具路径」里配置') : err);
     });
@@ -63,9 +137,9 @@ export function runFfmpeg(ffmpeg: string, args: Array<string>, options: RunOptio
       } else if (code === 0 || options.allowFail) {
         resolve(stderr);
       } else {
-        const lines: Array<string> = stderr.trim().split(/\r?\n/).filter((line: string): boolean => line.trim() !== '');
-
-        reject(new Error(`ffmpeg 出错：${ (lines[lines.length - 1] ?? `退出码 ${ code }`).slice(0, 300) }`));
+        // 完整的最后几十行记在控制台里，以后查得到
+        if (!failed) console.error(`ffmpeg 出错（退出码 ${ code }）`, args, `\n${ stderrLines(stderr).slice(-LOG_LINES).join('\n') }`);
+        reject(new Error(`ffmpeg 出错：${ ffmpegErrorDetail(stderr, code) }`));
       }
     });
   });

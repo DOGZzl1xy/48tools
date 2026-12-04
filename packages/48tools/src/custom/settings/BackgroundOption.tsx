@@ -4,6 +4,7 @@ import { App, Button, Switch } from 'antd';
 import type { useAppProps } from 'antd/es/app/context';
 import { PoweroffOutlined as IconPoweroffOutlined } from '@ant-design/icons';
 import { BackgroundChannel } from '@48tools/main/src/custom/backgroundChannel';
+import { isMac } from '../common/platform';
 
 /**
  * 设置页面里的「后台运行」：
@@ -79,7 +80,7 @@ function BackgroundOption(props: {}): ReactElement {
       <div className="settings-row">
         <div className="settings-row-label">
           <b>退出程序</b>
-          <small>完全退出 48tools。托盘图标的右键菜单里也有「退出 48tools」。</small>
+          <small>{ isMac ? '完全退出 48tools。屏幕顶上菜单栏的 48tools 图标里也有「退出 48tools」，⌘Q 也一样。' : '完全退出 48tools。托盘图标的右键菜单里也有「退出 48tools」。' }</small>
         </div>
         <div className="settings-row-control">
           <Button danger={ true } icon={ <IconPoweroffOutlined /> } onClick={ handleQuitClick }>退出程序</Button>

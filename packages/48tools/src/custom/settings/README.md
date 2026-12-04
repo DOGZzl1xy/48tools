@@ -19,9 +19,9 @@
 
 ## API key 加密保存
 
-API key 加密保存：存进 localStorage 之前用系统的加密功能（Windows 的 DPAPI，绑定当前 Windows 用户；macOS 的钥匙串）加密，以前明文保存的会在下次启动时自动换成加密的；换电脑或换用户后解不开，需要重新填
+API key 加密保存：存进 localStorage 之前用系统的加密功能（Windows 的 DPAPI，绑定当前 Windows 用户；macOS 的钥匙串）加密，以前明文保存的会在下次启动时自动换成加密的；换电脑或换用户后解不开，需要重新填。解不开的那份不删（2026-12-04 起）：Mac 上钥匙串问的时候点了「拒绝」也是解不开，以前接着改任何一项设置都会把它删掉，重启后点「始终允许」也找不回来；现在原样存回去，直到重新填或自己清空，设置页 key 那一栏会写「解不开，原来的还在」（`isSecretUnreadable`）
 
-- 代码：`settings/secretBox.ts`、`settings/settingsStore.ts`、`packages/main/src/custom/secretStore.mts`、`packages/main/src/custom/secretChannel.ts`
+- 代码：`settings/secretBox.ts`、`settings/settingsStore.ts`（测试：`settings/settingsStore.spec.ts`）、`packages/main/src/custom/secretStore.mts`、`packages/main/src/custom/secretChannel.ts`
 - 接入点：`packages/main/src/main.mts`（`registerSecretStore`）
 
 ## 设置页：顶部有分区导航；明暗主题直接三选一（不用再点开弹窗）；加了…

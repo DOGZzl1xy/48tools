@@ -21,7 +21,9 @@ import { HighlightStopped } from './highlightGemini';
  *
  * Mac（Apple 芯片）用 VideoToolbox，画质用 -q:v（1～100，越大越好）。2026-12-04 在 M4 上用三段 1080p 的录像
  * （其中一段照成片的版式：左边 608 宽的画面、右边是底色）和 libx264 比 SSIM 定的：q 80 ≈ crf 20，q 85 ≈ crf 18。
- * 同样画质下文件是 CPU 编码的好几倍大（50 秒约 8 MB，CPU 不到 1 MB）；照成片的版式 50 秒：
+ * 要加 -g 250（关键帧最多隔 250 帧，和 libx264、h264_nvenc 的默认一样）：VideoToolbox 不加时用 ffmpeg 的默认 12 帧一个关键帧，
+ * 2026-12-04 量的 20 秒 1080p 录像，同样 SSIM 下 9.0 MB → 1.4 MB（加 B 帧反而更大，不加）。以前写的「文件是 CPU 的好几倍大」主要是这个原因，
+ * 加了以后只比 CPU 大四成左右（CPU 0.9 MB）。照成片的版式 50 秒（这几个时间是加 -g 之前量的，-g 不影响速度）：
  *   CPU 编码：用时 9.8 秒，占 CPU 48 秒
  *   显卡编码：用时 6.7 秒，占 CPU 6 秒
  *   显卡编码 + 显卡解码（-hwaccel videotoolbox）：用时 7.2 秒，占 CPU 5 秒。没快，所以 Mac 上不用显卡解码
@@ -55,7 +57,7 @@ export function encodeArgs(kind: EncoderKind, quality: EncodeQuality, backend: G
   if (kind === 'cpu') return ['-c:v', 'libx264', '-preset', 'medium', '-pix_fmt', 'yuv420p', '-crf', CPU_QUALITY[quality]];
 
   return backend === 'videotoolbox'
-    ? ['-c:v', 'h264_videotoolbox', '-q:v', VIDEOTOOLBOX_QUALITY[quality], '-profile:v', 'high', '-pix_fmt', 'yuv420p']
+    ? ['-c:v', 'h264_videotoolbox', '-q:v', VIDEOTOOLBOX_QUALITY[quality], '-g', '250', '-profile:v', 'high', '-pix_fmt', 'yuv420p']
     : ['-c:v', 'h264_nvenc', '-preset', 'p5', '-tune', 'hq', '-rc', 'vbr', '-cq', NVENC_QUALITY[quality], '-b:v', '0', '-pix_fmt', 'yuv420p'];
 }
 
