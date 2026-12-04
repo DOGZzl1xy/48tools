@@ -29,6 +29,13 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const errors = [];
 const expectedErrors = []; // 已经知道原因、不算问题的报错（比如测试窗口的登录失效时接口说「非法授权」）
 const results = [];
+const localConfig = (() => {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(REPO, 'local/pocket48.json'), 'utf8'));
+  } catch {
+    return {};
+  }
+})();
 
 function check(name, ok, extra = '') {
   results.push({ name, ok });
@@ -47,7 +54,8 @@ fs.mkdirSync(SHOTS, { recursive: true });
 const app = await _electron.launch({
   executablePath: require('electron'),
   args: [process.env.UI_CHECK_MAIN || path.join(REPO, 'packages/main/lib/main.mjs')], // UI_CHECK_MAIN：换一个入口（比如先接住主进程报错再启动的包装脚本）
-  cwd: REPO,
+  // Mac 上从「访达」、程序坞打开时启动目录是 /，这里也从 / 启动，界面找 local/ 的那段逻辑才测得到（见 pocket48Proxy.ts 的 localSearchStarts）
+  cwd: process.platform === 'darwin' ? '/' : REPO,
   env: { ...process.env, NODE_ENV: 'development', TEST: 'true' }
 });
 const win = await app.firstWindow();
@@ -133,6 +141,22 @@ try {
   const capabilityText = (await capabilityRows.allTextContents()).map((text) => text.replace(/\s+/g, ' ').slice(0, 60)).join(' | ');
 
   check('状态面板：本机能力探测出来了（5 项）', (await capabilityRows.count()) === 5, capabilityText);
+
+  // local/pocket48.json 里配了代理、服务器时，界面要找得到它（2026-12-04：打包后的 Mac 版界面进程在 .app 里很深，以前找不到）
+  const rowText = async (title) => ((await win.locator('.ant-drawer-open .status-row', { has: win.locator('.status-row-title', { hasText: title }) })
+    .first().locator('.status-row-text').textContent().catch(() => '')) ?? '').trim();
+
+  if (localConfig.proxy) {
+    const text = await rowText(/^口袋48 代理$/);
+
+    check('状态面板：用上了 local/ 里配的口袋48 代理', text !== '' && !/没有配置/.test(text), text);
+  }
+
+  if (localConfig.serverUrl || localConfig.presenceUrl) {
+    const text = await rowText(/^服务器$/);
+
+    check('状态面板：用上了 local/ 里配的服务器', text !== '' && !/没有配置/.test(text), text);
+  }
   await win.screenshot({ path: path.join(SHOTS, 'status.png') });
   await win.keyboard.press('Escape');
   await sleep(500);

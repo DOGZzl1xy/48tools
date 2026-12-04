@@ -170,7 +170,8 @@ function sleep(ms) {
 async function smokeTest(exe) {
   const output = [];
   const child = spawn(exe, [], {
-    cwd: path.dirname(exe),
+    // macOS：从「访达」、程序坞打开时启动目录是 /，这里也一样（从程序所在的目录启动的话，界面找 local/ 的问题看不出来）
+    cwd: process.platform === 'darwin' ? '/' : path.dirname(exe),
     env: { ...process.env, ELECTRON_ENABLE_LOGGING: '1' },
     stdio: ['ignore', 'pipe', 'pipe']
   });

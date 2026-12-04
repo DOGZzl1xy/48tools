@@ -49,13 +49,29 @@ function isBlank(value: string | null | undefined): boolean {
   return value === null || value === undefined || /^\s*$/.test(value);
 }
 
+/**
+ * 往上找 local/ 的起点：启动目录、程序所在目录；macOS 上再加最外层 .app 所在的目录。
+ * macOS 的界面进程是 48tools.app/Contents/Frameworks/48tools Helper (Renderer).app/Contents/MacOS 里的程序，
+ * 比主程序深三层，从那里往上 8 层到不了仓库根目录；从「访达」、程序坞打开时启动目录又是 /。
+ * 2026-12-04 发现：打包后的 Mac 版界面因此找不到 local/pocket48.json，口袋48 接口不走代理、也不连自己的服务器。
+ * Windows 的 exe 就在 build/48tools-win64 里，路径里没有 .app，和原来一样
+ */
+export function localSearchStarts(cwd: string, execPath: string): Array<string> {
+  const starts: Array<string> = [cwd, path.dirname(execPath)];
+  const bundle: RegExpExecArray | null = /^(.+?\.app)\//.exec(execPath);
+
+  if (bundle) starts.push(path.dirname(bundle[1]));
+
+  return starts;
+}
+
 /* 从启动目录往上找 local/pocket48.json */
 function findLocalConfigFile(): string | undefined {
-  // 开发模式从仓库里启动；打包后的程序从 exe 所在目录往上找。
+  // 开发模式从仓库里启动；打包后的程序从 exe（macOS 是 .app）所在目录往上找。
   // 注意：起点必须先单独算好，不能直接写在 for...of 的头部。生产构建的 babel-plugin-delay-require
   // 会把 node 模块的加载语句插到所在块的开头，写在循环头部时加载语句会落进循环体，晚于头部执行，
   // 结果 process 还没加载就被使用（打包后报错、找不到配置、不走代理）。
-  const starts: Array<string> = [process.cwd(), path.dirname(process.execPath)];
+  const starts: Array<string> = localSearchStarts(process.cwd(), process.execPath);
 
   for (const start of starts) {
     let dir: string = start;

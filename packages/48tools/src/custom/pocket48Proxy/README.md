@@ -12,9 +12,15 @@
 
 ## 打包后的程序也能找到 local/
 
-打包后的程序也能找到 `local/`（从 exe 所在目录往上找）
+打包后的程序也能找到 `local/`（从启动目录、exe 所在目录往上找，各找 8 层）
 
-- 代码：`pocket48Proxy/pocket48Proxy.ts`
+macOS 上另外从最外层 `.app` 所在的目录往上找（2026-12-04 修的）。Mac 的界面进程是
+`48tools.app/Contents/Frameworks/48tools Helper (Renderer).app/Contents/MacOS` 里的程序，从那里往上 8 层到不了仓库根目录；
+从「访达」、程序坞打开时启动目录又是 `/`。结果打包后的 Mac 版界面找不到 `local/pocket48.json`：口袋48 接口不走代理（海外 403）、
+不连自己的服务器（没有在线状态），关注列表换公式照时搜索也失败。打包脚本的启动检查以前从程序所在目录启动，所以没发现；
+现在启动检查和界面检查（`scripts/custom/uiCheck.mjs`）在 Mac 上都从 `/` 启动，界面检查还会看状态面板里代理、服务器是不是用上了 `local/` 的配置
+
+- 代码：`pocket48Proxy/pocket48Proxy.ts`（`localSearchStarts`）；测试 `pocket48Proxy/pocket48Proxy.spec.ts`
 - 接入点：无
 
 ## 直播录制断线重连也走代理

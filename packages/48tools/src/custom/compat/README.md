@@ -36,6 +36,8 @@ Mac 上要准备的：
 - 切片的显卡编码：Windows 是 NVIDIA 的 h264_nvenc，Mac 是 Apple 的 h264_videotoolbox（`highlight/highlightEncoder.ts`）
 - 本地打轴模型：Windows 下 sherpa-onnx 的 Windows 版，Mac（Apple 芯片）下 macOS arm64 版，装在 `~/Library/Application Support/48tools-plugins/aligner`（`highlight/alignerPlugin.ts`）
 - PATH：从「访达」打开的程序 PATH 里没有 Homebrew 和 `~/.local/bin`（找不到 ffmpeg、agy），主进程一开始补上（`packages/main/src/custom/macPath.mts`）
+- 找 `local/`：界面进程在 .app 里很深、从「访达」打开时启动目录是 `/`，所以另外从 .app 所在的目录往上找（`pocket48Proxy/pocket48Proxy.ts`，见 [pocket48Proxy/](../pocket48Proxy/README.md)）。
+  打包后的启动检查、界面检查在 Mac 上都从 `/` 启动，和真的打开时一样
 - 程序图标：Mac 上是原画收进圆角方块（2026-11-23 定的方案 A，`statics/titleBarIconMac.icns`，由 `scripts/custom/macIcon.py` 生成）；Windows 照旧。菜单栏图标也由这个脚本生成（`app/trayTemplate.png`、`@2x`）
 - 明暗主题的过渡动画：窗口先藏着、页面画好才显示，Mac 上显示的那一刻页面大小会变，启动时那次过渡被浏览器取消，控制台报「Viewport size changed」（主题照样切过去，看不出问题）。接住这个报错，不让它算成界面出错（`components/basic/Theme/ThemeProvider.tsx`，原版文件，只加了一个 `.ready.catch`）
 - 安装依赖：`node-nim` 不再跑它的安装脚本（`package.json` 的 `dependenciesMeta`）。它要从网易云信的发布列表下载 SDK，
