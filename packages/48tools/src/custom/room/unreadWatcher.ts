@@ -3,6 +3,7 @@ import { getPocket48Token } from '../../utils/snh48';
 import { sleep } from '../common/util';
 import { getRoomState, syncNewest, toItems, ensureChannel, type RoomMember, type RoomMessageItem } from './roomStore';
 import { noteMessages, getViewing, getSeen, handleWindowFocus } from './unreadStore';
+import { taskOk, taskFailed, taskOff } from '../status/taskRegistry';
 
 /**
  * 在后台定时检查关注的成员有没有发新消息，结果交给 ./unreadStore 算未读数。
@@ -18,6 +19,8 @@ const FIRST_CHECK_DELAY: number = 4_000;
 const GAP_BETWEEN_MEMBERS: number = 400;
 const PROBE_PAGES: number = 2;     // 没打开过的房间最多看几批
 const UNREAD_AT_LEAST: number = 100; // 看完这几批还没接上「看到哪了」，就显示成 99+
+
+const TASK: string = 'unread';
 
 let started: boolean = false;
 let checking: boolean = false;
@@ -72,15 +75,23 @@ async function checkMember(member: RoomMember): Promise<void> {
 
 /* 把关注的成员挨个检查一遍 */
 export async function checkFollowedRooms(): Promise<void> {
-  if (checking || !getPocket48Token()) return;
+  if (checking) return;
+
+  if (!getPocket48Token()) return taskOff(TASK, '还没有登录口袋48');
+
+  const follows: Array<RoomMember> = getRoomState().follows;
+  let failed: number = 0;
+  let lastError: unknown;
 
   checking = true;
 
   try {
-    for (const member of getRoomState().follows) {
+    for (const member of follows) {
       try {
         await checkMember(member);
       } catch (err) {
+        failed += 1;
+        lastError = err;
         console.error('检查房间新消息失败', member.name, err); // 网络不通时不打扰用户，下一轮再试
       }
 
@@ -88,6 +99,15 @@ export async function checkFollowedRooms(): Promise<void> {
     }
   } finally {
     checking = false;
+  }
+
+  // 结果记到后台任务登记表（状态面板看得到）。登录失效时接口照常返回、只是没有内容，那个由 ../status/loginHealth 发现
+  if (follows.length === 0) {
+    taskOff(TASK, '还没有关注成员');
+  } else if (failed === follows.length) {
+    taskFailed(TASK, lastError);
+  } else {
+    taskOk(TASK, failed > 0 ? `${ follows.length } 个房间，其中 ${ failed } 个没查成` : `${ follows.length } 个房间`);
   }
 }
 

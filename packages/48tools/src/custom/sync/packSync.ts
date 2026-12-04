@@ -3,7 +3,8 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as process from 'node:process';
 import { getLocalConfigRoot, getPocket48LocalConfig, type Pocket48LocalConfig } from '../pocket48Proxy/pocket48Proxy';
-import { getPresenceConfig, requestPresenceJson, type PresenceClientConfig } from '../room/presenceApi';
+import { getServerConfig, requestServerJson, type ServerClientConfig } from '../server/serverClient';
+import { taskOk, taskFailed, taskOff } from '../status/taskRegistry';
 import { installPack, resetPack } from './packRegistry';
 import { checkPack, type PackCheck } from './packVerify';
 import type { PackContent, PackManifest, SignedManifest } from './packTypes';
@@ -59,6 +60,16 @@ export function onPackStatus(listener: () => void): () => void {
 
 function setStatus(next: PackStatus): void {
   status = next;
+
+  // 后台任务登记表（状态面板）：没同步成、没通过校验的算失败；装着一版并且刚看过算成功
+  if (next.state === 'off') {
+    taskOff('pack', '没有配置内容包的签名公钥');
+  } else if (next.message) {
+    taskFailed('pack', next.message);
+  } else if (next.checkedAt) {
+    taskOk('pack', next.version ? `版本 ${ next.version }${ next.expired ? '（已过期）' : '' }` : undefined);
+  }
+
   listeners.forEach((listener: () => void): void => listener());
 }
 
@@ -225,8 +236,8 @@ export function packCacheDir(): string {
   return root ? path.join(root, 'local', 'pack-cache') : path.join(process.env.APPDATA || os.homedir(), '48tools-custom', 'pack-cache');
 }
 
-function presence(): PresenceClientConfig {
-  const config: PresenceClientConfig | undefined = getPresenceConfig();
+function presence(): ServerClientConfig {
+  const config: ServerClientConfig | undefined = getServerConfig();
 
   if (!config) throw new Error('没有配置同步服务');
 
@@ -241,9 +252,9 @@ export const packSyncDeps: PackSyncDeps = {
 
     return dir ? (path.isAbsolute(dir) || !root ? dir : path.join(root, dir)) : undefined;
   },
-  canFetch: (): boolean => getPresenceConfig() !== undefined,
-  fetchManifest: (): Promise<SignedManifest> => requestPresenceJson<SignedManifest>('GET', '/pack/manifest', { config: presence() }),
-  fetchCode: async (): Promise<string> => (await requestPresenceJson<{ code: string }>('GET', '/pack/file', { config: presence(), timeoutMs: 60_000 })).code,
+  canFetch: (): boolean => getServerConfig() !== undefined,
+  fetchManifest: (): Promise<SignedManifest> => requestServerJson<SignedManifest>('GET', '/pack/manifest', { config: presence() }),
+  fetchCode: async (): Promise<string> => (await requestServerJson<{ code: string }>('GET', '/pack/file', { config: presence(), timeoutMs: 60_000 })).code,
   cacheDir: packCacheDir,
   load: (file: string): unknown => (globalThis as unknown as { require: (id: string) => unknown }).require(file),
   now: (): number => Date.now()

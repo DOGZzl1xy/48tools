@@ -4,16 +4,16 @@ import { getMemberDirectory, loadMemberDirectory, type DirectoryState } from './
 import { getRoomState, onFollowChange, type RoomMember } from './roomStore';
 import { getChannel } from './unreadStore';
 import {
-  getPresenceConfig,
   pushFollowList,
   fetchPresence,
   fetchPresenceEvents,
   type ListMemberInput,
   type ListSyncResponse,
-  type PresenceClientConfig,
   type PresenceEventsResponse,
   type PresenceResponse
 } from './presenceApi';
+import { getServerConfig, type ServerClientConfig } from '../server/serverClient';
+import { taskOk, taskFailed, taskOff } from '../status/taskRegistry';
 import {
   applyServerEvents,
   applyServerPresence,
@@ -111,8 +111,8 @@ export function buildFollowListPayload(follows: Array<RoomMember>, directory: Di
 }
 
 /* 拉取 GET /events?since=<游标>&userId=<accid> 补齐期间翻转 */
-export async function syncPresenceEvents(userId?: string, config?: PresenceClientConfig): Promise<number> {
-  const cfg: PresenceClientConfig | undefined = config ?? getPresenceConfig();
+export async function syncPresenceEvents(userId?: string, config?: ServerClientConfig): Promise<number> {
+  const cfg: ServerClientConfig | undefined = config ?? getServerConfig();
   const uid: string | undefined = userId ?? getCurrentUserId();
 
   if (!cfg || !uid || syncingEvents) return 0;
@@ -134,9 +134,12 @@ export async function syncPresenceEvents(userId?: string, config?: PresenceClien
 }
 
 /* 拉一次 GET /presence?userId=<accid>，更新在线 / 离线 / 未知状态 */
-export async function pollPresenceOnce(userId?: string, config?: PresenceClientConfig): Promise<boolean> {
-  const cfg: PresenceClientConfig | undefined = config ?? getPresenceConfig();
+export async function pollPresenceOnce(userId?: string, config?: ServerClientConfig): Promise<boolean> {
+  const cfg: ServerClientConfig | undefined = config ?? getServerConfig();
   const uid: string | undefined = userId ?? getCurrentUserId();
+
+  // 没登录就不知道是谁的关注名单：不查，状态面板上说明原因
+  if (cfg && !uid) taskOff('presence', '还没有登录口袋48');
 
   if (!cfg || !uid || polling) return false;
 
@@ -148,6 +151,7 @@ export async function pollPresenceOnce(userId?: string, config?: PresenceClientC
 
     applyServerPresence(res, buildFallbackLookup());
     loggedDown = false;
+    taskOk('presence');
 
     if (wasDown) void syncPresenceEvents(uid, cfg);
 
@@ -161,6 +165,7 @@ export async function pollPresenceOnce(userId?: string, config?: PresenceClientC
     }
 
     markPresenceServiceDown(msg);
+    taskFailed('presence', msg);
 
     return false;
   } finally {
@@ -169,8 +174,8 @@ export async function pollPresenceOnce(userId?: string, config?: PresenceClientC
 }
 
 /* 把当前完整关注清单全量推给服务端 POST /list；若推送期间又有变更则紧接着再推一次 */
-export async function syncFollowList(userId?: string, config?: PresenceClientConfig): Promise<ListSyncResponse | undefined> {
-  const cfg: PresenceClientConfig | undefined = config ?? getPresenceConfig();
+export async function syncFollowList(userId?: string, config?: ServerClientConfig): Promise<ListSyncResponse | undefined> {
+  const cfg: ServerClientConfig | undefined = config ?? getServerConfig();
   const uid: string | undefined = userId ?? getCurrentUserId();
 
   if (!cfg || !uid) return undefined;
@@ -245,13 +250,13 @@ function scheduleFollowListSync(): void {
 }
 
 async function tick(): Promise<void> {
-  const cfg: PresenceClientConfig | undefined = getPresenceConfig();
+  const cfg: ServerClientConfig | undefined = getServerConfig();
 
   if (!cfg) return;
 
   const uid: string | undefined = getCurrentUserId();
 
-  if (!uid) return;
+  if (!uid) return taskOff('presence', '还没有登录口袋48');
 
   const now: number = Date.now();
   const switchedUser: boolean = activeUserId !== uid;
@@ -275,7 +280,7 @@ async function tick(): Promise<void> {
 export function startPresenceWatcher(): void {
   if (started) return;
 
-  const cfg: PresenceClientConfig | undefined = getPresenceConfig();
+  const cfg: ServerClientConfig | undefined = getServerConfig();
 
   if (!cfg) return;
 
@@ -292,7 +297,7 @@ export function startPresenceWatcher(): void {
 
     const uid: string | undefined = getCurrentUserId();
 
-    if (!uid) return;
+    if (!uid) return taskOff('presence', '还没有登录口袋48');
 
     activeUserId = uid;
     await syncFollowList(uid, cfg);

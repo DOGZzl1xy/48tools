@@ -2,13 +2,13 @@
  * 成员名单从同步服务取：没配服务不问；取到的要是和公开名单一样的格式；取不到、格式不对时返回 null（调用的地方改用公开名单）。
  */
 import type { RoomIdObj } from '@48tools-api/48/jsdelivrCDN';
-import type { PresenceClientConfig } from '../room/presenceApi';
+import type { ServerClientConfig } from '../server/serverClient';
 
-let configured: PresenceClientConfig | undefined;
+let configured: ServerClientConfig | undefined;
 
-jest.mock('../room/presenceApi', (): object => ({
-  getPresenceConfig: (): PresenceClientConfig | undefined => configured,
-  requestPresenceJson: (): Promise<never> => Promise.reject(new Error('测试里不该真的发请求'))
+jest.mock('../server/serverClient', (): object => ({
+  getServerConfig: (): ServerClientConfig | undefined => configured,
+  requestServerJson: (): Promise<never> => Promise.reject(new Error('测试里不该真的发请求'))
 }));
 
 import { canSyncMembers, requestSyncedMembers, resetSyncedMembers } from './memberSource';

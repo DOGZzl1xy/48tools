@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
-import { getPresenceConfig, requestPresenceJson, PresenceApiError } from '../room/presenceApi';
+import { getServerConfig, requestServerJson, ServerApiError } from '../server/serverClient';
+import { taskOk, taskFailed } from '../status/taskRegistry';
 import { drainVoices, voicePollDue, voicesEndpoint, type ServerVoiceRecord, type ServerVoicesPage } from './serverVoiceCore';
 import { countServerVoices, putServerVoices } from './transcriptCache';
 import { applyServerVoices } from './transcribeStore';
@@ -82,7 +83,7 @@ function writeCursor(cursor: string | undefined): void {
 
 const defaultDeps: ServerVoiceDeps = {
   fetchPage: (cursor: string | undefined): Promise<ServerVoicesPage> => (
-    requestPresenceJson<ServerVoicesPage>('GET', voicesEndpoint(cursor), { auth: true })),
+    requestServerJson<ServerVoicesPage>('GET', voicesEndpoint(cursor), { auth: true })),
   save: putServerVoices,
   count: countServerVoices,
   apply: applyServerVoices,
@@ -138,7 +139,7 @@ export async function pollServerVoices(overrides: Partial<ServerVoiceDeps> = {})
       ok = await drain(saved);
     } catch (err) {
       // 游标服务器不认了：丢掉，从头拿一遍
-      if (!(err instanceof PresenceApiError) || err.statusCode !== 400 || saved === undefined) throw err;
+      if (!(err instanceof ServerApiError) || err.statusCode !== 400 || saved === undefined) throw err;
 
       deps.writeCursor(undefined);
       ok = await drain(undefined);
@@ -146,16 +147,19 @@ export async function pollServerVoices(overrides: Partial<ServerVoiceDeps> = {})
 
     if (ok) {
       setStatus({ total: await deps.count(), lastOkAt: deps.now(), error: undefined });
+      taskOk('serverVoice', status.total === undefined ? undefined : `本机存了 ${ status.total } 条`);
     } else {
       setStatus({ error: '拉到的内容没能存到本机' });
+      taskFailed('serverVoice', '拉到的内容没能存到本机');
     }
   } catch (err) {
-    const statusCode: number | undefined = err instanceof PresenceApiError ? err.statusCode : undefined;
+    const statusCode: number | undefined = err instanceof ServerApiError ? err.statusCode : undefined;
     const message: string = err instanceof Error ? err.message : String(err);
 
     notFound = statusCode === 404;
     console.warn('服务器转好的语音文字这一轮没拉成（过一会儿自动再拉）:', statusCode ?? message);
     setStatus({ error: errorText(statusCode, message) });
+    taskFailed('serverVoice', errorText(statusCode, message));
   } finally {
     running = false;
   }
@@ -173,7 +177,7 @@ function tick(): void {
 export function startServerVoiceWatcher(): void {
   if (started) return;
 
-  if (!getPresenceConfig()) return;
+  if (!getServerConfig()) return;
 
   started = true;
   setStatus({ configured: true });

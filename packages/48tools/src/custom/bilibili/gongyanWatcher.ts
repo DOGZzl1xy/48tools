@@ -7,6 +7,7 @@ import { resolveLocalDir } from '../download/defaultSaveDir';
 import { roomInfo } from './biliApi';
 import { beijingClock, inWatchWindow, liveShows, stageRoomOf, type ShowInfo } from './gongyanSchedule';
 import { requestStageShows } from './gongyanList';
+import { taskOk, taskFailed, taskOff } from '../status/taskRegistry';
 import {
   startGongyanRecording, startGongyanDanmuCapture, stopGongyanRecording, isGongyanRecording, type GongyanManifest, type GongyanShow
 } from './gongyanRecorder';
@@ -102,18 +103,20 @@ function startShow(show: ShowInfo, room: number, baseDir: string, resume: Resume
 }
 
 async function check(): Promise<void> {
-  if (checking || getSetting('gongyanAuto') === false) return;
+  if (checking) return;
+
+  if (getSetting('gongyanAuto') === false) return taskOff('gongyan', '设置里关了');
 
   const baseDir: string | undefined = gongyanBaseDir();
 
-  if (!baseDir) return;
+  if (!baseDir) return taskOff('gongyan', '还没有指定保存的文件夹');
 
   // 录到一半程序重启了的场次（有文件夹、没写结束时间、现在没在录）：不管在不在监测时段都要接着录
   const inWindow: boolean = inWatchWindow(new Date());
   const unfinished: Array<Resume> = unfinishedRecordings(baseDir)
     .filter((item: Resume): boolean => !isGongyanRecording(item.manifest.show.liveId));
 
-  if (!inWindow && unfinished.length === 0) return;
+  if (!inWindow && unfinished.length === 0) return taskOk('gongyan', '现在不在公演时段，到点自动开始看');
 
   checking = true;
 
@@ -139,8 +142,11 @@ async function check(): Promise<void> {
         console.warn('B 站公演：检查开播失败', show.title, err);
       }
     }
+
+    taskOk('gongyan', live.length > 0 ? `${ live.length } 场正在演` : '没有正在演的');
   } catch (err) {
     console.warn('B 站公演：检查开播失败', err);
+    taskFailed('gongyan', err);
   } finally {
     checking = false;
   }

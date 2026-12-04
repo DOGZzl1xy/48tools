@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import type * as https from 'node:https';
 import * as tls from 'node:tls';
-import { createPinnedAgent, PresenceApiError } from './presenceApi';
+import { createPinnedAgent, ServerApiError } from '../server/serverClient';
 
 /**
  * 证书指纹校验和 TLS 会话复用：
@@ -72,12 +72,12 @@ describe('createPinnedAgent', function(): void {
   test('完整握手：指纹对 → 放行；指纹不对或拿不到证书 → 断开', async function(): Promise<void> {
     const wrong: { err: Error | null; socket: FakeTlsSocket } = await handshake('CD'.repeat(32), false);
 
-    expect(wrong.err).toBeInstanceOf(PresenceApiError);
+    expect(wrong.err).toBeInstanceOf(ServerApiError);
     expect(wrong.socket.destroyed).toBe(true);
 
     const empty: { err: Error | null; socket: FakeTlsSocket } = await handshake(undefined, false);
 
-    expect(empty.err).toBeInstanceOf(PresenceApiError);
+    expect(empty.err).toBeInstanceOf(ServerApiError);
     expect(empty.socket.destroyed).toBe(true);
   });
 
@@ -89,6 +89,6 @@ describe('createPinnedAgent', function(): void {
 
     const reusedWrong: { err: Error | null; socket: FakeTlsSocket } = await handshake('CD'.repeat(32), true);
 
-    expect(reusedWrong.err).toBeInstanceOf(PresenceApiError);
+    expect(reusedWrong.err).toBeInstanceOf(ServerApiError);
   });
 });

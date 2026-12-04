@@ -29,6 +29,9 @@ import {
 
 /**
  * 侧边栏和首页用的导航配置（功能列表）。
+ * 按「做什么」分组，不按平台分：看消息 / 录制和下载 / 做切片，这三组是每天用的，默认展开；
+ * 原版带的其他平台（B 站、A 站、抖音、快手、微博、小红书、SHOWROOM）合成一组「其他平台」，和「视频工具」一样默认收着。
+ * 每一项的 key 不要改：首页的常用功能、搜索记录是按 key 存的。
  * 地址和原版首页（pages/Index/Index.tsx 的 navLinkConfig）一致；原版新增功能时在这里补一项。
  * 图标用线条图标；同一个平台的「视频」和「直播」用线条 / 实心两种，侧边栏收起后只剩图标时也分得出来。
  */
@@ -45,22 +48,31 @@ export interface ShellNavItem {
 export interface ShellNavGroup {
   key: string;
   title: string;
+  closedByDefault?: boolean; // 不常用的组：默认收着
   items: Array<ShellNavItem>;
 }
 
 export const shellNavGroups: Array<ShellNavGroup> = [
   {
-    key: 'pocket48',
-    title: '口袋48',
+    key: 'watch',
+    title: '看消息',
     items: [
       {
-        key: 'pocket48-record',
-        label: '录播下载',
-        title: '口袋48录播下载',
-        description: '搜索成员，下载录播的视频或音频',
-        to: '/48/Pocket48Record',
-        icon: <IconPlaySquareOutlined />
+        key: '48-room-message',
+        label: '房间消息',
+        title: '口袋房间消息',
+        to: '/48/RoomMessage',
+        icon: <IconMessageOutlined />,
+        match: /^\/48\/(Friends|Qingchunshike)/
       },
+      { key: '48-opinion', label: '舆情监测', title: '舆情监测', to: '/48/Opinion', icon: <IconAlertOutlined /> },
+      { key: '48-voice', label: '房间电台', title: '口袋房间电台', to: '/48/Voice', icon: <IconCustomerServiceOutlined /> }
+    ]
+  },
+  {
+    key: 'capture',
+    title: '录制和下载',
+    items: [
       {
         key: 'pocket48-live',
         label: '直播抓取',
@@ -70,25 +82,30 @@ export const shellNavGroups: Array<ShellNavGroup> = [
         icon: <IconVideoCameraOutlined />,
         match: /^\/48\/LiveOptions/
       },
-      { key: '48-highlights', label: '切片', title: '录播切片', to: '/48/Highlights', icon: <IconHighlightOutlined /> },
-      { key: '48-gongyan', label: '公演排期', title: 'SNH48 公演排期和切片', to: '/48/Gongyan', icon: <IconCalendarOutlined /> },
-      { key: '48-inlive', label: '公演直播', title: '官方公演直播抓取', to: '/48/InLive', icon: <IconDesktopOutlined /> },
-      { key: '48-invideo', label: '公演录播', title: '官方公演录播下载', to: '/48/InVideo', icon: <IconPlayCircleOutlined /> },
-      { key: '48-voice', label: '房间电台', title: '口袋房间电台', to: '/48/Voice', icon: <IconCustomerServiceOutlined /> },
       {
-        key: '48-room-message',
-        label: '房间消息',
-        title: '口袋房间消息',
-        to: '/48/RoomMessage',
-        icon: <IconMessageOutlined />,
-        match: /^\/48\/(Friends|Qingchunshike)/
+        key: 'pocket48-record',
+        label: '录播下载',
+        title: '口袋48录播下载',
+        description: '搜索成员，下载录播的视频或音频',
+        to: '/48/Pocket48Record',
+        icon: <IconPlaySquareOutlined />
       },
-      { key: '48-opinion', label: '舆情监测', title: '舆情监测', to: '/48/Opinion', icon: <IconAlertOutlined /> }
+      { key: '48-inlive', label: '公演直播', title: '官方公演直播抓取', to: '/48/InLive', icon: <IconDesktopOutlined /> },
+      { key: '48-invideo', label: '公演录播', title: '官方公演录播下载', to: '/48/InVideo', icon: <IconPlayCircleOutlined /> }
     ]
   },
   {
-    key: 'video',
-    title: '视频平台',
+    key: 'clip',
+    title: '做切片',
+    items: [
+      { key: '48-highlights', label: '切片', title: '录播切片', to: '/48/Highlights', icon: <IconHighlightOutlined /> },
+      { key: '48-gongyan', label: '公演排期', title: 'SNH48 公演排期、切片和速报', to: '/48/Gongyan', icon: <IconCalendarOutlined /> }
+    ]
+  },
+  {
+    key: 'others',
+    title: '其他平台',
+    closedByDefault: true,
     items: [
       { key: 'bilibili-download', label: 'B站视频', title: 'B站视频下载', to: '/Bilibili/Download', icon: <IconBilibiliOutlined /> },
       { key: 'bilibili-live', label: 'B站直播', title: 'B站直播抓取', to: '/Bilibili/Live', icon: <IconBilibiliFilled /> },
@@ -97,13 +114,7 @@ export const shellNavGroups: Array<ShellNavGroup> = [
       { key: 'douyin-download', label: '抖音视频', title: '抖音视频下载', to: '/Toutiao/Douyin', icon: <IconTikTokOutlined /> },
       { key: 'douyin-live', label: '抖音直播', title: '抖音直播抓取', to: '/Toutiao/DouyinLive', icon: <IconTikTokFilled /> },
       { key: 'kuaishou-download', label: '快手视频', title: '快手视频下载', to: '/Kuaishou/VideoDownload', icon: <IconThunderboltOutlined /> },
-      { key: 'kuaishou-live', label: '快手直播', title: '快手直播抓取', to: '/Kuaishou/Live', icon: <IconThunderboltFilled /> }
-    ]
-  },
-  {
-    key: 'social',
-    title: '社交平台',
-    items: [
+      { key: 'kuaishou-live', label: '快手直播', title: '快手直播抓取', to: '/Kuaishou/Live', icon: <IconThunderboltFilled /> },
       { key: 'xiaohongshu-live', label: '小红书直播', title: '小红书直播抓取', to: '/Xiaohongshu/Live', icon: <IconFireOutlined /> },
       { key: 'weibo-live', label: '微博直播', title: '微博直播录制', to: '/Weibo/Live', icon: <IconWeiboOutlined /> },
       { key: 'weibo-super', label: '超话签到', title: '微博超话签到', to: '/Weibo/Super', icon: <IconCheckSquareOutlined /> },
@@ -114,6 +125,7 @@ export const shellNavGroups: Array<ShellNavGroup> = [
   {
     key: 'tools',
     title: '视频工具',
+    closedByDefault: true,
     items: [
       { key: 'video-cut', label: '视频裁剪', title: '视频裁剪', to: '/VideoEdit/VideoCut', icon: <IconScissorOutlined /> },
       { key: 'video-concat', label: '视频合并', title: '视频合并', to: '/VideoEdit/Concat', icon: <IconMergeCellsOutlined /> },
@@ -121,6 +133,11 @@ export const shellNavGroups: Array<ShellNavGroup> = [
     ]
   }
 ];
+
+/* 没有手动展开、收起过的时候，哪几组是收着的 */
+export const defaultClosedGroups: Array<string> = shellNavGroups
+  .filter((group: ShellNavGroup): boolean => group.closedByDefault === true)
+  .map((group: ShellNavGroup): string => group.key);
 
 export const shellNavItems: Array<ShellNavItem> = shellNavGroups.flatMap((group: ShellNavGroup): Array<ShellNavItem> => group.items);
 

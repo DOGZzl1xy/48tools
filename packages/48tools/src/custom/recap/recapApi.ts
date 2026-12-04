@@ -1,7 +1,7 @@
 import got from '../pocket48Proxy/pocket48Got';
 import { createHeaders } from '../../utils/snh48';
 import { requestLiveList, requestLiveRoomInfo, type LiveData, type LiveInfo, type LiveRoomInfo } from '@48tools-api/48';
-import { requestPresenceJson } from '../room/presenceApi';
+import { requestServerJson } from '../server/serverClient';
 import type { OpinionDetail, OpinionIncident, OpinionListResponse, OpinionMessage } from '../opinion/opinionCore';
 import type { RecapMessage, RecapLiveInfo } from './recapTypes';
 
@@ -109,20 +109,20 @@ export interface PicksResponse {
 }
 
 export function fetchPicks(day: string): Promise<PicksResponse> {
-  return requestPresenceJson<PicksResponse>('GET', `/opinion/picks?day=${ encodeURIComponent(day) }`, { auth: true, timeoutMs: 30_000 });
+  return requestServerJson<PicksResponse>('GET', `/opinion/picks?day=${ encodeURIComponent(day) }`, { auth: true, timeoutMs: 30_000 });
 }
 
 /* 窗口 [from, to) 里出来的风波（严重度 ≥ 3），带上原话 */
 export async function fetchNews(from: number, to: number): Promise<Array<{ incident: OpinionIncident; messages: Array<RecapMessage> }>> {
   const hours: number = Math.min(720, Math.ceil((Date.now() - from) / 3_600_000) + 1);
-  const list: OpinionListResponse = await requestPresenceJson<OpinionListResponse>(
+  const list: OpinionListResponse = await requestServerJson<OpinionListResponse>(
     'GET', `/opinion/incidents?hours=${ hours }&minSeverity=3&limit=300`, { auth: true, timeoutMs: 30_000 });
   const inWindow: Array<OpinionIncident> = list.incidents.filter((incident: OpinionIncident): boolean => incident.startAt < to && incident.lastAt >= from);
   const out: Array<{ incident: OpinionIncident; messages: Array<RecapMessage> }> = [];
 
   for (const incident of inWindow) {
     try {
-      const detail: OpinionDetail = await requestPresenceJson<OpinionDetail>('GET', `/opinion/incidents/${ incident.id }`, { auth: true, timeoutMs: 30_000 });
+      const detail: OpinionDetail = await requestServerJson<OpinionDetail>('GET', `/opinion/incidents/${ incident.id }`, { auth: true, timeoutMs: 30_000 });
       const messages: Array<RecapMessage> = detail.segments
         .flatMap((segment: OpinionDetail['segments'][number]): Array<OpinionMessage> => segment.messages)
         .filter((m: OpinionMessage): boolean => m.t >= from && m.t < to)

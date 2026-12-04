@@ -1,13 +1,14 @@
 import { useSyncExternalStore } from 'react';
 
 /**
- * 应用外壳（侧边栏布局）的界面状态：侧边栏是否收起、下载队列和快速跳转面板是否打开。
+ * 应用外壳（侧边栏布局）的界面状态：侧边栏是否收起、下载队列、快速跳转面板和状态面板是否打开。
  * 放在组件外面，这样侧边栏、首页、快捷键都能读写同一份状态。
  */
 export interface ShellState {
   collapsed: boolean;   // 侧边栏收起成图标栏
   queueOpen: boolean;   // 下载队列抽屉
   paletteOpen: boolean; // 快速跳转（Ctrl+K）
+  statusOpen: boolean;  // 状态面板（custom/status/StatusPanel）
 }
 
 const COLLAPSED_KEY: string = 'SHELL_SIDEBAR_COLLAPSED';
@@ -23,7 +24,7 @@ function initialCollapsed(): boolean {
   return typeof window !== 'undefined' && window.innerWidth < AUTO_COLLAPSE_WIDTH;
 }
 
-let state: ShellState = { collapsed: initialCollapsed(), queueOpen: false, paletteOpen: false };
+let state: ShellState = { collapsed: initialCollapsed(), queueOpen: false, paletteOpen: false, statusOpen: false };
 const listeners: Set<() => void> = new Set();
 
 function setState(patch: Partial<ShellState>): void {
@@ -52,6 +53,10 @@ export function setQueueOpen(queueOpen: boolean): void {
 
 export function setPaletteOpen(paletteOpen: boolean): void {
   setState({ paletteOpen });
+}
+
+export function setStatusOpen(statusOpen: boolean): void {
+  setState({ statusOpen });
 }
 
 /**

@@ -1,4 +1,5 @@
-import { getPresenceConfig, PresenceApiError } from '../room/presenceApi';
+import { getServerConfig, ServerApiError } from '../server/serverClient';
+import { taskOk, taskFailed } from '../status/taskRegistry';
 import { fetchOpinionHealth, fetchOpinionIncident, fetchOpinionIncidents } from './opinionApi';
 import {
   FIRST_HOURS,
@@ -116,13 +117,15 @@ export async function pollOpinion(overrides: Partial<OpinionDeps> = {}): Promise
     }
 
     markOpinionOk(deps.now());
+    taskOk('opinion');
     ok = true;
   } catch (err) {
-    const statusCode: number | undefined = err instanceof PresenceApiError ? err.statusCode : (err as { statusCode?: number })?.statusCode;
+    const statusCode: number | undefined = err instanceof ServerApiError ? err.statusCode : (err as { statusCode?: number })?.statusCode;
     const message: string = err instanceof Error ? err.message : String(err);
 
     console.warn('舆情监测这一轮没拉成（过几分钟自动再拉）:', statusCode ?? message);
     markOpinionError(opinionErrorText(statusCode, message), statusCode, deps.now());
+    taskFailed('opinion', opinionErrorText(statusCode, message));
   }
 
   lastFailed = !ok;
@@ -160,7 +163,7 @@ export async function loadOpinionDetail(
 
     setOpinionDetail(id, { loading: false, data: { ...data, segments: Array.isArray(data.segments) ? data.segments : [] } });
   } catch (err) {
-    const statusCode: number | undefined = err instanceof PresenceApiError ? err.statusCode : undefined;
+    const statusCode: number | undefined = err instanceof ServerApiError ? err.statusCode : undefined;
     const message: string = err instanceof Error ? err.message : String(err);
 
     setOpinionDetail(id, {
@@ -179,14 +182,14 @@ function tick(): void {
 export function startOpinionWatcher(): void {
   if (started) return;
 
-  if (!getPresenceConfig()) return;
+  if (!getServerConfig()) return;
 
   started = true;
   setOpinionConfigured(true);
 
   // 检查脚本用（只有 TEST=true 启动时才有）：换成假的接口，看出错时、有数据时页面的样子
   if (process.env.TEST === 'true') {
-    Object.assign(globalThis, { __opinionTest: { pollOpinion, getOpinionState, PresenceApiError } });
+    Object.assign(globalThis, { __opinionTest: { pollOpinion, getOpinionState, ServerApiError } });
   }
 
   window.setTimeout(tick, FIRST_DELAY_MS);

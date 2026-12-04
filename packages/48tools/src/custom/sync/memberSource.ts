@@ -1,5 +1,5 @@
 import type { RoomIdObj } from '@48tools-api/48/jsdelivrCDN';
-import { getPresenceConfig, requestPresenceJson, type PresenceClientConfig } from '../room/presenceApi';
+import { getServerConfig, requestServerJson, type ServerClientConfig } from '../server/serverClient';
 
 /**
  * 成员名单从哪里来：配置了同步服务（和在线状态是同一个，local/pocket48.json 的 presenceUrl）时先问它要（GET /members）。
@@ -19,15 +19,15 @@ let kept: { at: number; value: SyncedMembers } | undefined;
 let failedAt: number = -Infinity;
 
 export function canSyncMembers(): boolean {
-  return getPresenceConfig() !== undefined;
+  return getServerConfig() !== undefined;
 }
 
 export async function requestSyncedMembers(
-  fetchJson: (server: PresenceClientConfig) => Promise<RoomIdObj> = (server: PresenceClientConfig): Promise<RoomIdObj> =>
-    requestPresenceJson<RoomIdObj>('GET', '/members', { config: server, timeoutMs: TIMEOUT_MS }),
+  fetchJson: (server: ServerClientConfig) => Promise<RoomIdObj> = (server: ServerClientConfig): Promise<RoomIdObj> =>
+    requestServerJson<RoomIdObj>('GET', '/members', { config: server, timeoutMs: TIMEOUT_MS }),
   now: () => number = Date.now
 ): Promise<SyncedMembers | null> {
-  const config: PresenceClientConfig | undefined = getPresenceConfig();
+  const config: ServerClientConfig | undefined = getServerConfig();
 
   if (!config) return null;
 

@@ -25,17 +25,14 @@ import {
   fetchPresence,
   fetchPresenceEvents,
   fetchPresenceHealth,
-  isAllowedPresenceUrl,
-  normalizePin,
-  PresenceApiError,
   type ListMemberInput,
   type ListSyncResponse,
-  type PresenceClientConfig,
   type PresenceEventsResponse,
   type PresenceHealthResponse,
   type PresenceResponse,
   type PresenceServerEvent
 } from './presenceApi';
+import { isAllowedServerUrl, normalizePin, ServerApiError, type ServerClientConfig } from '../server/serverClient';
 import { getUnreadState, resetUnreadForTest } from './unreadStore';
 import type { RoomMessageItem } from './roomStore';
 
@@ -311,7 +308,7 @@ describe('presenceStore', function(): void {
 
 describe('presenceApi', function(): void {
   let server: http.Server;
-  let config: PresenceClientConfig;
+  let config: ServerClientConfig;
   let lists: Record<string, Array<ListMemberInput>>;
 
   beforeAll(async function(): Promise<void> {
@@ -423,12 +420,12 @@ describe('presenceApi', function(): void {
     });
   });
 
-  test('isAllowedPresenceUrl 只允许 https 或本机 http', function(): void {
-    expect(isAllowedPresenceUrl('https://example.com:8443')).toBe(true);
-    expect(isAllowedPresenceUrl('http://example.com:8443')).toBe(false);
-    expect(isAllowedPresenceUrl('http://127.0.0.1:3000')).toBe(true);
-    expect(isAllowedPresenceUrl('http://localhost:3000')).toBe(true);
-    expect(isAllowedPresenceUrl('not-a-url')).toBe(false);
+  test('isAllowedServerUrl 只允许 https 或本机 http', function(): void {
+    expect(isAllowedServerUrl('https://example.com:8443')).toBe(true);
+    expect(isAllowedServerUrl('http://example.com:8443')).toBe(false);
+    expect(isAllowedServerUrl('http://127.0.0.1:3000')).toBe(true);
+    expect(isAllowedServerUrl('http://localhost:3000')).toBe(true);
+    expect(isAllowedServerUrl('not-a-url')).toBe(false);
   });
 
   test('normalizePin 规范化 SHA-256 指纹', function(): void {
@@ -462,6 +459,6 @@ describe('presenceApi', function(): void {
     expect(events.events[0].ownerId).toBe(187367578);
 
     await expect(fetchPresence({ userId: 'user_acc_1', config: { ...config, apiKey: 'wrong_key' } }))
-      .rejects.toThrow(PresenceApiError);
+      .rejects.toThrow(ServerApiError);
   });
 });

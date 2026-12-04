@@ -1,9 +1,6 @@
-import {
-  getPresenceConfig,
-  fetchLiveEvents,
-  type LiveEventsResponse,
-  type PresenceClientConfig
-} from './presenceApi';
+import { fetchLiveEvents, type LiveEventsResponse } from './presenceApi';
+import { getServerConfig, type ServerClientConfig } from '../server/serverClient';
+import { taskOk, taskFailed } from '../status/taskRegistry';
 import {
   applyLiveEvents,
   getLiveEventsSince,
@@ -31,8 +28,8 @@ let started: boolean = false;
 let polling: boolean = false;
 let loggedDown: boolean = false;
 
-export async function pollLiveOnce(deps: LiveWatcherDeps, config?: PresenceClientConfig): Promise<boolean> {
-  const cfg: PresenceClientConfig | undefined = config ?? getPresenceConfig();
+export async function pollLiveOnce(deps: LiveWatcherDeps, config?: ServerClientConfig): Promise<boolean> {
+  const cfg: ServerClientConfig | undefined = config ?? getServerConfig();
 
   if (!cfg || polling) return false;
 
@@ -43,6 +40,7 @@ export async function pollLiveOnce(deps: LiveWatcherDeps, config?: PresenceClien
 
     applyLiveEvents(res, deps.getLookup());
     loggedDown = false;
+    taskOk('live');
 
     return true;
   } catch (err) {
@@ -54,6 +52,7 @@ export async function pollLiveOnce(deps: LiveWatcherDeps, config?: PresenceClien
     }
 
     markLiveServiceDown(msg);
+    taskFailed('live', msg);
 
     return false;
   } finally {
@@ -64,7 +63,7 @@ export async function pollLiveOnce(deps: LiveWatcherDeps, config?: PresenceClien
 export function startLiveWatcher(deps: LiveWatcherDeps): void {
   if (started || typeof window === 'undefined') return;
 
-  const cfg: PresenceClientConfig | undefined = getPresenceConfig();
+  const cfg: ServerClientConfig | undefined = getServerConfig();
 
   if (!cfg) return;
 

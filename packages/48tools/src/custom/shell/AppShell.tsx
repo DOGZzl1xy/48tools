@@ -23,46 +23,36 @@ import {
   SettingOutlined as IconSettingOutlined
 } from '@ant-design/icons';
 import './shell.global.sass';
-import { shellNavGroups, findNavItem, type ShellNavGroup, type ShellNavItem } from './navConfig';
-import { useShellState, toggleSidebar, setQueueOpen, setPaletteOpen, type ShellState } from './shellStore';
+import { shellNavGroups, defaultClosedGroups, findNavItem, type ShellNavGroup, type ShellNavItem } from './navConfig';
+import { useShellState, toggleSidebar, setQueueOpen, setPaletteOpen, setStatusOpen, type ShellState } from './shellStore';
+import { startBackgroundWork } from './startup';
 import CommandPalette from './CommandPalette';
 import DownloadQueuePanel from '../downloadQueue/DownloadQueuePanel';
 import HighlightDialog from '../highlight/HighlightDialog';
 import { useQueueTasks, type QueueTask } from '../downloadQueue/downloadQueue';
-import { useProxyState, proxyStateText } from '../pocket48Proxy/useProxyState';
-import type { ProxyState } from '../pocket48Api/apiErrorText';
 import RoomUnreadBadge from '../room/RoomUnreadBadge';
 import HighlightsBadge from '../highlight/HighlightsBadge';
 import OpinionBadge from '../opinion/OpinionBadge';
-import { startUnreadWatcher } from '../room/unreadWatcher';
-import { startPresenceWatcher } from '../room/presenceWatcher';
-import { startOpinionWatcher } from '../opinion/opinionWatcher';
-import { startPackSync } from '../sync/packSync';
-import { autoStartAutoGrab } from '../live/autoGrabRunner';
-import { resumeReplayGrabs } from '../live/replayGrab';
-import { startGongyanWatcher } from '../bilibili/gongyanWatcher';
-import { startRecapWatcher } from '../recap/recapTask';
-import { purgeOldAudio } from '../transcribe/transcriptCache';
-import { startServerVoiceWatcher } from '../transcribe/serverVoiceWatcher';
+import StatusPanel, { useStatusSummary } from '../status/StatusPanel';
+import LoginExpiredBanner from '../status/LoginExpiredBanner';
+import type { StatusSummary } from '../status/statusSummary';
 
 /**
- * 应用外壳：左边是常驻的侧边栏（所有功能、下载队列、代理状态），右边是页面内容。
+ * 应用外壳：左边是常驻的侧边栏（所有功能、下载队列、状态），右边是页面内容。
  * 原来要先回首页再进别的功能，现在可以直接在侧边栏切换；Ctrl+K 可以搜索功能，Ctrl+B 收起 / 展开侧边栏。
  * 页面本身不用改，仍然由原来的路由渲染。
- * 关注成员的房间新消息也在这里启动后台检查（custom/room/unreadWatcher），「房间消息」上显示未读总数。
- * 舆情监测也在这里启动（custom/opinion/opinionWatcher），「舆情监测」上显示还没看的提醒有几件。
- * 程序启动后还会在这里：自动开始「自动抓取」（custom/live/autoGrabRunner，运行时「直播抓取」上有一个绿点）、
- * 清理 6 个月以前存下来的语音文件（custom/transcribe/transcriptCache）。
+ * 侧边栏的分组在 ./navConfig（按「做什么」分，其他平台和视频工具默认收着）。
+ * 后台一直跑的事（房间新消息、在线状态、舆情、自动抓取……）在 ./startup 里统一启动和登记，这里只调一次。
+ * 侧边栏底部的状态行是所有状态的总结（登录、代理、服务器、每个后台任务），点开是状态面板（custom/status/StatusPanel）；
+ * 口袋48 的登录失效时，页面顶上有一条提示（custom/status/LoginExpiredBanner）。
+ * 「房间消息」「切片」「舆情监测」上的数字、「直播抓取」上的绿点（自动抓取运行中）还在各自的入口上。
  * 接入点：src/index.tsx 用 <AppShell> 包住 <Routers />。
  */
-const CLOSED_GROUPS_KEY: string = 'SHELL_CLOSED_GROUPS';
+const CLOSED_GROUPS_KEY: string = 'SHELL_CLOSED_GROUPS_V2'; // 分组在 2026-12 重排过，以前存的（SHELL_CLOSED_GROUPS）不用了
 const ROOM_NAV_KEY: string = '48-room-message';
 const HIGHLIGHTS_NAV_KEY: string = '48-highlights';
 const OPINION_NAV_KEY: string = '48-opinion';
 const LIVE_NAV_KEY: string = 'pocket48-live';
-const AUTO_GRAB_DELAY: number = 6_000;   // 启动后等几秒再开始自动抓取（等登录状态、代理、数据库准备好）
-const AUDIO_PURGE_DELAY: number = 30_000;
-let startupDone: boolean = false;         // 启动时要做的事只做一次（开发模式下组件会挂载两次）
 
 function readClosedGroups(): Array<string> {
   try {
@@ -71,7 +61,7 @@ function readClosedGroups(): Array<string> {
     if (Array.isArray(saved)) return saved.filter((item: unknown): item is string => typeof item === 'string');
   } catch { /* noop */ }
 
-  return ['video', 'social', 'tools']; // 默认只展开口袋48
+  return defaultClosedGroups; // 默认只展开每天用的三组
 }
 
 /* 把 antd 主题里的颜色变成 CSS 变量，样式表（shell.global.sass）里统一使用 */
@@ -122,7 +112,7 @@ function AppShell(props: Required<PropsWithChildren>): ReactElement {
   const location: Location = useLocation();
   const { collapsed }: ShellState = useShellState();
   const tasks: Array<QueueTask> = useQueueTasks();
-  const proxyState: ProxyState | undefined = useProxyState();
+  const status: StatusSummary = useStatusSummary();
   const [closedGroups, setClosedGroups]: [Array<string>, D<S<Array<string>>>] = useState(readClosedGroups);
   const mainRef: RefObject<HTMLElement | null> = useRef(null);
   const pageRef: RefObject<HTMLDivElement | null> = useRef(null);
@@ -169,23 +159,9 @@ function AppShell(props: Required<PropsWithChildren>): ReactElement {
     document.querySelector('.shell-nav .shell-item.is-active')?.scrollIntoView({ block: 'nearest' });
   }, [location.pathname, collapsed]);
 
-  // 后台检查关注成员的房间有没有新消息（只启动一次，程序开着就一直检查）
-  useEffect(startUnreadWatcher, []);
-  useEffect(startPresenceWatcher, []);
-  useEffect(startRecapWatcher, []);   // 公演日速报（custom/recap）：公演切片做完、过了次日 8:00 自动备料
-  useEffect(startOpinionWatcher, []); // 舆情监测（custom/opinion）：每 30 分钟拉一次，「舆情监测」上显示还没看的提醒有几件
-  useEffect(startServerVoiceWatcher, []); // 服务器转好的语音文字（custom/transcribe）：每 30 分钟拉一次，存进语音转文字的缓存
-  useEffect(startPackSync, []); // 个性化设置同步（custom/sync）：先装上本机存的那一版，再看服务器上有没有新的
-
-  // 启动后：自动开始自动抓取（设置里可以关），清理很久以前存的语音文件
+  // 后台一直跑的事：统一在 ./startup 里启动和登记（只启动一次，程序开着就一直跑）
   useEffect(function(): void {
-    if (startupDone) return;
-
-    startupDone = true;
-    window.setTimeout((): unknown => autoStartAutoGrab(messageApi), AUTO_GRAB_DELAY);
-    window.setTimeout(resumeReplayGrabs, AUTO_GRAB_DELAY); // 自动抓取：上次没做完的（等录播、下载、切片）接着做
-    window.setTimeout(startGongyanWatcher, AUTO_GRAB_DELAY); // B 站公演自动录制并切片（custom/bilibili）
-    window.setTimeout(purgeOldAudio, AUDIO_PURGE_DELAY);
+    startBackgroundWork(messageApi);
   }, []);
 
   // 快捷键：Ctrl+K 快速跳转，Ctrl+B 收起 / 展开侧边栏
@@ -224,12 +200,13 @@ function AppShell(props: Required<PropsWithChildren>): ReactElement {
       }
     </button>
   );
-  const proxyRow: ReactElement | null = proxyState ? (
-    <div className="shell-item" style={{ cursor: 'default' }}>
-      <span className={ `shell-dot${ proxyState === 'ok' ? ' is-ok' : (proxyState === 'down' ? ' is-down' : '') }` } />
-      <span className="shell-item-label">{ proxyState === 'ok' ? '口袋48代理运行中' : (proxyState === 'down' ? '口袋48代理未运行' : '口袋48直连') }</span>
-    </div>
-  ) : null;
+  // 状态行：登录、代理、服务器、后台任务合成一个点和一句话，点开是状态面板
+  const statusRow: ReactElement = (
+    <button className="shell-item" type="button" onClick={ (): void => setStatusOpen(true) }>
+      <span className={ `shell-dot is-${ status.level === 'off' ? 'ok' : status.level }` } />
+      <span className="shell-item-label">{ status.short }</span>
+    </button>
+  );
 
   const collapseButton: ReactElement = (
     <Tooltip title={ collapsed ? '展开侧边栏（Ctrl+B）' : '收起侧边栏（Ctrl+B）' }
@@ -308,18 +285,21 @@ function AppShell(props: Required<PropsWithChildren>): ReactElement {
               active={ location.pathname.startsWith('/Settings') }
               collapsed={ collapsed }
             />
-            {
-              proxyRow && collapsed
-                ? <Tooltip title={ proxyState ? proxyStateText[proxyState] : undefined } placement="right">{ proxyRow }</Tooltip>
-                : proxyRow
-            }
+            <Tooltip title={ collapsed || (status.level !== 'ok' && status.level !== 'off') ? `状态：${ status.headline }` : '查看状态' }
+              placement="right"
+              mouseEnterDelay={ 0.3 }
+            >
+              { statusRow }
+            </Tooltip>
           </div>
         </aside>
         <main ref={ mainRef } className="shell-main">
+          <LoginExpiredBanner />
           <div ref={ pageRef } className="shell-page">{ props.children }</div>
         </main>
       </div>
       <DownloadQueuePanel />
+      <StatusPanel />
       <HighlightDialog />
       <CommandPalette />
     </div>

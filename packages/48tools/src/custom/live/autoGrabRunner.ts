@@ -6,6 +6,7 @@ import type { Pocket48LiveAutoGrabOptions } from '../../pages/48/types';
 import { getSetting, setSetting } from '../settings/settingsStore';
 import { getLiveRecordDir } from './liveRecording';
 import { actionsOfLegacyMode, actionsText, type GrabActions } from './replayGrabCore';
+import { trackTask } from '../status/taskRegistry';
 
 /**
  * 自动抓取（盯着指定成员，开播就记下来，直播结束后下载录播、切片，见 ./replayGrab）的启动和停止，
@@ -72,8 +73,17 @@ export async function startAutoGrab(messageApi: MessageInstance, actions?: GrabA
   const args: [MessageInstance, string, Array<string>, GrabActions] = [messageApi, options.dir ?? '', users, actions ?? getAutoGrabActions()];
   const minutes: number = Math.max(1, Number(options.time) || 1);
 
-  autoGrab(...args);
-  store.dispatch(setAutoGrab(window.setInterval(autoGrab, minutes * 60_000, ...args)));
+  // 每一轮跑完记一笔（状态面板上看得到「上次什么时候看过」）
+  const run: () => void = (): void => {
+    void trackTask('autoGrab', async (): Promise<string> => {
+      await autoGrab(...args);
+
+      return `盯着 ${ users.length } 个成员，每 ${ minutes } 分钟看一次`;
+    }).catch((): void => undefined);
+  };
+
+  run();
+  store.dispatch(setAutoGrab(window.setInterval(run, minutes * 60_000)));
 
   return 'started';
 }

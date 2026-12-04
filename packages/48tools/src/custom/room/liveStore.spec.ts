@@ -15,7 +15,8 @@ import {
   type LiveEvent
 } from './liveStore';
 import { pollLiveOnce, resetLiveWatcherForTest } from './liveWatcher';
-import { fetchLiveEvents, fetchLiveNow, type LiveEventsResponse, type LiveServerEvent, type PresenceClientConfig } from './presenceApi';
+import { fetchLiveEvents, fetchLiveNow, type LiveEventsResponse, type LiveServerEvent } from './presenceApi';
+import { type ServerClientConfig } from '../server/serverClient';
 import { mergeChatTimeline, type ChatTimelineItem, type PresenceFallbackLookup } from './presenceStore';
 import type { RoomMessageItem } from './roomStore';
 
@@ -131,7 +132,7 @@ describe('liveStore', function(): void {
 
 describe('liveWatcher + fetchLive*（本机假服务）', function(): void {
   let server: http.Server;
-  let config: PresenceClientConfig;
+  let config: ServerClientConfig;
 
   type Seen = { method: string; url: string; auth?: string };
   const seen: Array<Seen> = [];

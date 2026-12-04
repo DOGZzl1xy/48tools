@@ -28,10 +28,14 @@ export interface Pocket48LocalConfig {
   downloadDir?: string; // 保存文件时默认打开的文件夹，见 custom/download/defaultSaveDir
   liveRecordDir?: string; // 直播自动录制保存的文件夹（优先于界面里配置的目录），见 custom/live/liveRecording
   liveRecordFormat?: 'flv' | 'mp4' | 'mp4-compress'; // 直播录完后是否转成 mp4（mp4：无损封装；mp4-compress：重新编码压缩）
-  presenceUrl?: string; // 在线状态服务地址（配置在 local/，不入库）
-  presenceKey?: string; // 在线状态服务鉴权密钥
-  presenceCert?: string; // 自签证书公钥文件路径（用于证书 pin）
-  presenceCertPin?: string; // 可选：证书 SHA-256 指纹（用于证书 pin）
+  serverUrl?: string; // 自己那台服务器的地址（配置在 local/，不入库），见 custom/server/serverClient
+  serverKey?: string; // 这台设备的密钥
+  serverCert?: string; // 自签证书公钥文件路径（用于证书 pin）
+  serverCertPin?: string; // 可选：证书 SHA-256 指纹（用于证书 pin）
+  presenceUrl?: string; // 上面四项以前的名字（presenceUrl / presenceKey / presenceCert / presenceCertPin），还认
+  presenceKey?: string;
+  presenceCert?: string;
+  presenceCertPin?: string;
   packPublicKey?: string; // 个性化设置同步：内容包签名的公钥（一行 base64 或 PEM），见 custom/sync/packSync；不填不启用
   packDir?: string; // 个性化设置同步：不经过服务器，直接读这个文件夹里的内容包（相对路径以仓库根目录为基准）
 }

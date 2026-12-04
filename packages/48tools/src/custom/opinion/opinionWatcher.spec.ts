@@ -1,4 +1,4 @@
-import { PresenceApiError } from '../room/presenceApi';
+import { ServerApiError } from '../server/serverClient';
 import type {
   OpinionDetail,
   OpinionHealth,
@@ -145,7 +145,7 @@ describe('拉一轮', (): void => {
   test('服务正在重启（502）：页面上看得出来，已经有的事件留着，下次从原来的地方接着拉', async (): Promise<void> => {
     await pollOpinion(fake([page([incident(1)], 1)]));
 
-    const deps: ReturnType<typeof fake> = fake([new PresenceApiError('在线状态服务返回 502', 502)]);
+    const deps: ReturnType<typeof fake> = fake([new ServerApiError('在线状态服务返回 502', 502)]);
 
     expect(await pollOpinion(deps)).toBe(false);
     expect(getOpinionState().error?.statusCode).toBe(502);
@@ -161,7 +161,7 @@ describe('拉一轮', (): void => {
   });
 
   test('key 不对（401）', async (): Promise<void> => {
-    await pollOpinion(fake([new PresenceApiError('在线状态服务返回 401: {"error":"unauthorized"}', 401)]));
+    await pollOpinion(fake([new ServerApiError('在线状态服务返回 401: {"error":"unauthorized"}', 401)]));
     expect(getOpinionState().error?.text).toContain('presenceKey');
     expect(getOpinionState().lastOkAt).toBeUndefined();
   });
@@ -282,7 +282,7 @@ describe('本机的状态', (): void => {
     const answers: Array<OpinionDetail | Error> = [
       { ...incident(1), segments: [segment(voice)] },
       { ...incident(1), segments: [segment({ ...voice, text: '[语音 6秒] 对不起', media: { kind: 'audio', url: 'https://media.example/voice-1', duration: 6 } })] },
-      new PresenceApiError('在线状态服务返回 502', 502)
+      new ServerApiError('在线状态服务返回 502', 502)
     ];
     let asked: number = 0;
     const fetchDetail: (id: number) => Promise<OpinionDetail> = (id: number): Promise<OpinionDetail> => {

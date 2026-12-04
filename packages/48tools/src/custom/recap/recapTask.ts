@@ -14,6 +14,7 @@ import { renderRecap } from './recapRender';
 import { dayOf, dayWindow, readRecapSync, recapDir } from './recapFiles';
 import type { RecapInfo } from './recapTypes';
 import { installPack } from '../sync/packRegistry';
+import { taskOk, taskFailed, taskOff } from '../status/taskRegistry';
 
 /**
  * 速报接到程序里：和切片共用一条队（同一时间只做一件吃 CPU 的事），进度在下载队列里。
@@ -163,9 +164,11 @@ export function startRecapRender(showDir: string): string | undefined {
 async function check(): Promise<void> {
   const base: string | undefined = gongyanBaseDir();
 
-  if (!base || highlightUnavailable()) return;
+  if (!base || highlightUnavailable()) return taskOff('recap', '切片功能还没有准备好（保存的文件夹、Gemini key）');
 
   const now: number = Date.now();
+  let waiting: number = 0;
+  let failure: string | undefined;
 
   for (const { dir } of allRecordings(base)) {
     const show: ShowInfo | undefined = clipsDone(dir);
@@ -184,16 +187,20 @@ async function check(): Promise<void> {
       if (!picks.ready) {
         notes.set(dir, '等服务器做好这一天的房间看点（北京 8:20 以后），好了自动开始');
         changed();
+        waiting += 1;
         continue;
       }
     } catch (err) {
       notes.set(dir, `连不上服务器，过 10 分钟再试：${ err instanceof Error ? err.message : String(err) }`);
       changed();
+      failure = err instanceof Error ? err.message : String(err);
       continue;
     }
 
     startRecapPrepare(dir);
   }
+
+  failure ? taskFailed('recap', failure) : taskOk('recap', waiting > 0 ? `${ waiting } 场在等服务器的房间看点` : undefined);
 }
 
 let started: boolean = false;

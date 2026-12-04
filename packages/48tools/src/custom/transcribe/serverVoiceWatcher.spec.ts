@@ -3,7 +3,7 @@
  * 定时拉服务器转好的语音文字（serverVoiceWatcher）：接口、缓存都换成假的，只测一轮怎么拉：
  * 存成一页游标才往前走、没拉成时游标不动、游标服务器不认了就从头拿。名字、地址都是编的。
  */
-jest.mock('../room/presenceApi', (): object => {
+jest.mock('../server/serverClient', (): object => {
   class FakeApiError extends Error {
     statusCode?: number;
 
@@ -13,12 +13,12 @@ jest.mock('../room/presenceApi', (): object => {
     }
   }
 
-  return { PresenceApiError: FakeApiError, getPresenceConfig: (): undefined => undefined, requestPresenceJson: jest.fn() };
+  return { ServerApiError: FakeApiError, getServerConfig: (): undefined => undefined, requestServerJson: jest.fn() };
 });
 jest.mock('./transcriptCache', (): object => ({ putServerVoices: jest.fn(), countServerVoices: jest.fn() }));
 jest.mock('./transcribeStore', (): object => ({ applyServerVoices: jest.fn() }));
 
-import { PresenceApiError } from '../room/presenceApi';
+import { ServerApiError } from '../server/serverClient';
 import type { ServerVoiceRecord, ServerVoicesPage } from './serverVoiceCore';
 import {
   pollServerVoices,
@@ -107,7 +107,7 @@ describe('serverVoiceWatcher', function(): void {
     const warn: jest.SpyInstance = jest.spyOn(console, 'warn').mockImplementation((): void => undefined);
     const f: Fake = fake({
       start: { cursor: 'a', more: true, voices: [voice(1)] },
-      a: new PresenceApiError('服务在重启', 502)
+      a: new ServerApiError('服务在重启', 502)
     });
 
     expect(await pollServerVoices(f.deps)).toBe(false);
@@ -130,7 +130,7 @@ describe('serverVoiceWatcher', function(): void {
 
   test('a cursor the server no longer accepts is dropped and everything is pulled again', async function(): Promise<void> {
     const f: Fake = fake({
-      old: new PresenceApiError('bad cursor', 400),
+      old: new ServerApiError('bad cursor', 400),
       start: { cursor: 'n', more: false, voices: [voice(1)] }
     }, 'old');
 

@@ -17,6 +17,7 @@ import { downloadLiveAudio, liveDanmu } from './recapLive';
 import { liveScriptText, parseClock } from './recapAlign';
 import { dayOf, dayWindow, recapWorkDir, readRecapSync, writeRecap, shortTeam, withoutName } from './recapFiles';
 import type { RecapInfo, RecapCandidate, RecapLiveInfo, ClipLine, RecapMessage } from './recapTypes';
+import { showTimeWithZone } from '../time/appTime';
 
 /**
  * 速报备料（公演切片做完以后，一个队一场）：
@@ -179,7 +180,7 @@ export async function prepareRecapSource(showDir: string, report: Report, signal
   const day: string = dayOf(show.stage.date);
   const { from, to }: { from: number; to: number } = dayWindow(day);
 
-  if (Date.now() < to) throw new RecapWaiting(`房间要等到北京时间次日 8:00 才算完整，${ new Date(to).toLocaleString() } 以后再做`);
+  if (Date.now() < to) throw new RecapWaiting(`房间要等到北京时间次日 8:00 才算完整，${ showTimeWithZone(to) } 以后再做`);
 
   report(1, '看服务器的房间看点做好了没有…');
 
