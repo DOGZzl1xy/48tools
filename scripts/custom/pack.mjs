@@ -233,7 +233,7 @@ function builderConfig() {
     },
     mac: {
       target: [{ target: 'dir', arch: 'arm64' }],
-      icon: path.join(staticsDir, 'titleBarIcon.icns'),
+      icon: path.join(staticsDir, 'titleBarIconMac.icns'), // 原画收进圆角方块（scripts/custom/macIcon.py 生成）
       identity: null // 不找开发者证书签名；打好以后用本机临时签名（finishMacApp）
     },
     includeSubNodeModules: false,
