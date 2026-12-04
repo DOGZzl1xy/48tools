@@ -79,3 +79,13 @@
 
 - 代码：`room/presenceApi.ts`、`room/presenceWatcher.ts`、`room/presenceStore.ts`、`room/presenceCache.ts`（IndexedDB 的 `custom-room-presence`，每人最多 2000 条）、`room/PresenceDot.tsx`
 - 接入点：`shell/AppShell.tsx`（启动轮询）、`room/roomStore.ts`（`onFollowChange`）、`room/ChatView.tsx`、`room/MemberPanel.tsx`、`home/HomeDashboard.tsx`、`room/memberDirectory.ts`（名单带上 `account`、`serverId`）、`pocket48Proxy/pocket48Proxy.ts`（本机配置的字段）、`sweet.config.ts`（`tls`）
+
+## 关注列表的头像用公式照
+
+2026-12-04 用户发现关注列表里叶凡的头像是口袋里自己换的头像，别人都是公式照。原因：从成员名单关注、名单里又没带头像时，
+以前用房间消息里发送者的头像补上，那是成员在口袋48 自己设的头像（地址在 `source3.48.cn/avatar/` 下面），不是公式照。
+现在关注时和进入房间页时，头像不是公式照（空的、或者是 `/avatar/` 下的个人头像）的，按名字搜一次成员，用搜到的那位（`ownerId` 对得上）的公式照换掉；
+搜不到就留着原来的头像；接口出错时也先留着，下次再问；已经是公式照的不再去问。每人每次启动最多问成功一次（搜索接口要登录，进入房间页时登录了才对整个关注列表做一遍）
+
+- 代码：`room/roomStore.ts`（`isPersonalAvatar`、`adoptAvatar`、`repairFollowAvatars`）；测试 `room/roomStore.spec.ts` 的「关注列表的头像」
+- 接入点：`room/MemberPanel.tsx`（登录后调用 `repairFollowAvatars`）

@@ -8,7 +8,7 @@ import {
   MenuUnfoldOutlined as IconMenuUnfoldOutlined
 } from '@ant-design/icons';
 import { sleep } from '../common/util';
-import { openRoom, searchMembers, toggleFollow, type RoomState, type RoomMember } from './roomStore';
+import { openRoom, searchMembers, toggleFollow, repairFollowAvatars, type RoomState, type RoomMember } from './roomStore';
 import { useMemberDirectory, teamOf, type DirectoryState } from './memberDirectory';
 import { searchDirectory, type DirectoryMember } from './memberSearch';
 import type { UnreadState } from './unreadStore';
@@ -136,6 +136,11 @@ function MemberPanel(props: MemberPanelProps): ReactElement {
   const [searching, setSearching]: [boolean, D<S<boolean>>] = useState(false);
   const [error, setError]: [string, D<S<string>>] = useState('');
   const searchId: RefObject<number> = useRef(0);
+
+  // 关注列表里没有头像、或者是成员自己的口袋头像的，换成房间的头像（公式照）；要登录才问得了搜索接口
+  useEffect(function(): void {
+    if (loggedIn) repairFollowAvatars();
+  }, [loggedIn]);
 
   // 输入停下 0.4 秒后搜索
   useEffect(function(): (() => void) | void {

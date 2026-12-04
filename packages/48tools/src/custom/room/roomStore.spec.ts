@@ -5,6 +5,7 @@ import type { CustomMessageV2 } from '@48tools-api/48';
  * 房间消息的加载和同步（roomStore）：接口、本地缓存、未读统计都换成假的，只测这里自己的逻辑：
  * 第一次打开取最新一批、补新消息时一直取到和已有的接上、接不上时放弃旧的、往上翻、去重和排序；
  * 本机记的房间地址和口袋的聊天频道表对不上时清掉重新取。
+ * 关注列表的头像用房间的头像（公式照），不用成员自己的口袋头像。
  */
 const pages: Record<number, { messages: Array<CustomMessageV2>; nextTime: number }> = {};
 const written: Array<{ stream: string; count: number }> = [];
@@ -49,6 +50,9 @@ import {
   dividerBeyondLoaded,
   syncNewest,
   openRoom,
+  toggleFollow,
+  repairFollowAvatars,
+  isPersonalAvatar,
   mergeItems,
   toItems,
   getRoomState,
@@ -263,5 +267,72 @@ describe('roomStore', function(): void {
     expect(getRoomState().allRooms[7].channelId).toBe(99); // 另一路没有把旧地址带回来
     expect(channels).toEqual([99]);
     expect(api.requestAllMessage.mock.calls.at(-1)?.[0]).toBe(99);
+  });
+
+  describe('关注列表的头像', function(): void {
+    const OFFICIAL: string = 'https://source.48.cn/backstage/2025/0603/official.jpg';
+    const PERSONAL: string = 'https://source3.48.cn/avatar/2026/1013/113575101personal.jpg';
+    const search: () => jest.Mock = (): jest.Mock => jest.requireMock('@48tools-api/48').requestServerSearch;
+    const flush: () => Promise<void> = (): Promise<void> => new Promise((resolve: () => void): unknown => setTimeout(resolve, 0));
+    const avatarOf: (ownerId: number) => string | undefined = (ownerId: number): string | undefined => (
+      getRoomState().follows.find((item: RoomMember): boolean => item.ownerId === ownerId)?.avatar);
+
+    function answer(list: Array<object>): void {
+      search().mockReset();
+      search().mockResolvedValue({ success: true, content: { serverApiList: list } });
+    }
+
+    test('口袋头像的地址在 /avatar/ 下面；房间的头像不是', function(): void {
+      expect(isPersonalAvatar(PERSONAL)).toBe(true);
+      expect(isPersonalAvatar(OFFICIAL)).toBe(false);
+      expect(isPersonalAvatar('https://source.48.cn/2022/0112/000xj8z.jpg')).toBe(false);
+    });
+
+    test('从成员名单里关注的（没有头像）：按名字问搜索接口，换上房间的头像', async function(): Promise<void> {
+      answer([
+        { serverOwner: '999', serverDefaultName: '叶凡二号', serverDefaultIcon: 'https://source.48.cn/backstage/other.jpg' },
+        { serverOwner: '113575101', serverDefaultName: '叶凡', serverDefaultIcon: OFFICIAL }
+      ]);
+      toggleFollow({ ownerId: 113575101, name: '叶凡', avatar: '' });
+      await flush();
+
+      expect(search()).toHaveBeenCalledWith('叶凡');
+      expect(avatarOf(113575101)).toBe(OFFICIAL);
+    });
+
+    test('以前存下的口袋头像：打开房间页面时换成房间的头像；已经是房间头像的不问', async function(): Promise<void> {
+      answer([{ serverOwner: '113575101', serverDefaultName: '叶凡', serverDefaultIcon: OFFICIAL }]);
+      toggleFollow({ ownerId: 5, name: '别人', avatar: 'https://source.48.cn/backstage/someone.jpg' });
+      toggleFollow({ ownerId: 113575101, name: '叶凡', avatar: PERSONAL });
+      await flush();
+      expect(avatarOf(113575101)).toBe(OFFICIAL); // 关注时就换了
+
+      resetRoomStoreForTest();
+      answer([{ serverOwner: '113575101', serverDefaultName: '叶凡', serverDefaultIcon: OFFICIAL }]);
+      toggleFollow({ ownerId: 5, name: '别人', avatar: 'https://source.48.cn/backstage/someone.jpg' });
+      search().mockClear();
+      repairFollowAvatars();
+      await flush();
+      expect(search()).not.toHaveBeenCalled(); // 房间头像不动
+    });
+
+    test('接口找不到她：口袋头像先留着；接口出错（没登录）时下次还会再问', async function(): Promise<void> {
+      answer([]);
+      toggleFollow({ ownerId: 113575101, name: '叶凡', avatar: PERSONAL });
+      await flush();
+      expect(avatarOf(113575101)).toBe(PERSONAL);
+
+      resetRoomStoreForTest();
+      search().mockReset();
+      search().mockRejectedValueOnce(new Error('请先登录'));
+      toggleFollow({ ownerId: 113575101, name: '叶凡', avatar: PERSONAL });
+      await flush();
+      expect(avatarOf(113575101)).toBe(PERSONAL);
+
+      search().mockResolvedValue({ success: true, content: { serverApiList: [{ serverOwner: '113575101', serverDefaultName: '叶凡', serverDefaultIcon: OFFICIAL }] } });
+      repairFollowAvatars();
+      await flush();
+      expect(avatarOf(113575101)).toBe(OFFICIAL);
+    });
   });
 });

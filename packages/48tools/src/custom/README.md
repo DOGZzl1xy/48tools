@@ -39,7 +39,7 @@
 | `capability/` | 本机能力：探测这台电脑上的 ffmpeg、显卡编码、打轴模型、agy，按功能开关（Feature Flag） | 本机能力探测 | [capability/README](capability/README.md) |
 | `server/` | 连自己那台服务器：地址、密钥、证书指纹、连接状态 | 怎么连；每台设备一把密钥，各有各的权限 | [server/README](server/README.md) |
 | `sync/` | 多端同步：内容包的校验和安装、成员名单从服务器取 | 个性化设置的多端同步 | [sync/README](sync/README.md) |
-| `room/` | 房间消息：聊天记录、未读数、成员名单、在线状态和直播间进出的显示 | 口袋房间消息改成聊天界面；房间的「全部消息」；房间的地址以口袋的聊天频道表为准；关注成员的新消息提示；房间页面拆成几块；房间消息只画一段……共 11 项 | [room/README](room/README.md) |
+| `room/` | 房间消息：聊天记录、未读数、成员名单、在线状态和直播间进出的显示 | 口袋房间消息改成聊天界面；房间的「全部消息」；房间的地址以口袋的聊天频道表为准；关注成员的新消息提示；房间页面拆成几块；房间消息只画一段……共 12 项 | [room/README](room/README.md) |
 | `opinion/` | 舆情监测：从服务器拉成员房间里判出来的事，到提醒线弹提醒 | 舆情监测 | [opinion/README](opinion/README.md) |
 | `transcribe/` | 语音转文字：本机转、服务器转好的拉下来、缓存 | 语音转文字；语音播放条换成自己画的；服务器转好的语音文字拉到本机 | [transcribe/README](transcribe/README.md) |
 | `live/` | 直播：自动抓取、直播结束后下录播、录制格式 | 直播录制断线重连；自动抓取；自动录制保存到 local/pocket48.json 的 liv…；自动抓取改成直播结束后下载录播、切片；自动抓取留着的录播；自动抓取随程序启动……共 7 项 | [live/README](live/README.md) |

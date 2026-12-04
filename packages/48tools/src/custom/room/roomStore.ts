@@ -163,21 +163,6 @@ export function onFollowChange(listener: (member: RoomMember, followed: boolean)
   };
 }
 
-export function toggleFollow(member: RoomMember): void {
-  const wasFollowed: boolean = isFollowed(member.ownerId);
-  const follows: Array<RoomMember> = wasFollowed
-    ? state.follows.filter((item: RoomMember): boolean => item.ownerId !== member.ownerId)
-    : [...state.follows, { ownerId: member.ownerId, name: member.name, avatar: member.avatar }];
-
-  try {
-    localStorage.setItem(FOLLOWS_KEY, JSON.stringify(follows));
-  } catch { /* noop */ }
-
-  setState({ follows });
-
-  for (const listener of followListeners) listener(member, !wasFollowed);
-}
-
 /* 上次打开的房间（重新进入页面时恢复） */
 export function getLastRoom(): RoomMember | undefined {
   const last: unknown = readJson<unknown>(LAST_ROOM_KEY, undefined);
@@ -275,27 +260,90 @@ export async function ensureChannel(member: RoomMember): Promise<Channel> {
   return { serverId: res.content.serverId, channelId: res.content.channelId };
 }
 
-/* 从成员名单里搜出来的成员没有头像：她的消息加载出来后，用消息里的头像补上（正在看的房间和关注列表） */
-function adoptAvatar(ownerId: number): void {
-  const missing: boolean = (state.current?.ownerId === ownerId && !state.current.avatar)
-    || state.follows.some((member: RoomMember): boolean => member.ownerId === ownerId && !member.avatar);
+/**
+ * 头像是不是成员自己在口袋里换的那张（地址在 /avatar/ 下面）。左边的关注列表要用房间的头像（公式照，source.48.cn 的 backstage
+ * 或按日期的文件夹），搜索接口返回的就是它；从成员名单里搜出来的成员没有头像，以前用她消息里的头像补，补上的是口袋头像，和别人不一样
+ */
+export function isPersonalAvatar(url: string): boolean {
+  return /\/avatar\//.test(url);
+}
 
-  if (!missing) return;
+const officialAsked: Set<number> = new Set(); // 这次运行里已经按名字问过房间头像的成员
 
-  const avatar: string | undefined = state.rooms[ownerId]?.items
-    .find((item: RoomMessageItem): boolean => Number(item.message.user?.userId) === ownerId && Boolean(item.message.user?.avatar))
-    ?.message.user?.avatar;
+/* 按名字问一次搜索接口，拿这个成员房间的头像（公式照）。问成功了就不再问；没登录、接口出错时下次再问 */
+async function officialAvatarOf(member: RoomMember): Promise<string | undefined> {
+  if (officialAsked.has(member.ownerId)) return undefined;
 
-  if (!avatar) return;
+  officialAsked.add(member.ownerId);
 
-  const follows: Array<RoomMember> = state.follows
-    .map((member: RoomMember): RoomMember => (member.ownerId === ownerId && !member.avatar ? { ...member, avatar } : member));
+  try {
+    const found: RoomMember | undefined = (await searchMembers(member.name)).find((item: RoomMember): boolean => item.ownerId === member.ownerId);
+
+    return found?.avatar && !isPersonalAvatar(found.avatar) ? found.avatar : undefined;
+  } catch {
+    officialAsked.delete(member.ownerId);
+
+    return undefined;
+  }
+}
+
+/* 给关注列表和正在看的房间里的这个成员换头像：没有头像时补上；official 为真时口袋头像也换掉 */
+function applyAvatar(ownerId: number, avatar: string, official: boolean): void {
+  const fits: (member: RoomMember | undefined) => boolean = (member: RoomMember | undefined): boolean => (
+    member?.ownerId === ownerId && member.avatar !== avatar && (!member.avatar || (official && isPersonalAvatar(member.avatar))));
+
+  if (!fits(state.current) && !state.follows.some(fits)) return;
+
+  const follows: Array<RoomMember> = state.follows.map((member: RoomMember): RoomMember => (fits(member) ? { ...member, avatar } : member));
 
   writeJson(FOLLOWS_KEY, follows);
-  setState({
-    follows,
-    current: state.current?.ownerId === ownerId && !state.current.avatar ? { ...state.current, avatar } : state.current
+  setState({ follows, current: fits(state.current) ? { ...state.current!, avatar } : state.current });
+}
+
+/**
+ * 关注列表、正在看的房间里这个成员没有头像，或者用的是口袋头像：先用她消息里的头像顶上（没有头像时），再按名字问房间的头像（公式照）换上。
+ * 她的消息加载出来后调（reportMessages），打开房间页面时对整个关注列表调一次（repairFollowAvatars）
+ */
+function adoptAvatar(ownerId: number): void {
+  const member: RoomMember | undefined = state.follows.find((item: RoomMember): boolean => item.ownerId === ownerId)
+    ?? (state.current?.ownerId === ownerId ? state.current : undefined);
+
+  if (!member || (member.avatar && !isPersonalAvatar(member.avatar))) return;
+
+  if (!member.avatar) {
+    const fromMessages: string | undefined = state.rooms[ownerId]?.items
+      .find((item: RoomMessageItem): boolean => Number(item.message.user?.userId) === ownerId && Boolean(item.message.user?.avatar))
+      ?.message.user?.avatar;
+
+    fromMessages && applyAvatar(ownerId, fromMessages, false);
+  }
+
+  void officialAvatarOf(member).then((avatar: string | undefined): void => {
+    avatar && applyAvatar(ownerId, avatar, true);
   });
+}
+
+/* 打开房间页面时：关注列表里没有头像、或者是口袋头像的成员，换成房间的头像（公式照） */
+export function repairFollowAvatars(): void {
+  for (const member of state.follows) adoptAvatar(member.ownerId);
+}
+
+/* 关注 / 取消关注（关注时顺手补上公式照，见 adoptAvatar） */
+export function toggleFollow(member: RoomMember): void {
+  const wasFollowed: boolean = isFollowed(member.ownerId);
+  const follows: Array<RoomMember> = wasFollowed
+    ? state.follows.filter((item: RoomMember): boolean => item.ownerId !== member.ownerId)
+    : [...state.follows, { ownerId: member.ownerId, name: member.name, avatar: member.avatar }];
+
+  try {
+    localStorage.setItem(FOLLOWS_KEY, JSON.stringify(follows));
+  } catch { /* noop */ }
+
+  setState({ follows });
+
+  for (const listener of followListeners) listener(member, !wasFollowed);
+
+  if (!wasFollowed) adoptAvatar(member.ownerId); // 从成员名单里关注的没有头像：补上房间的头像（公式照）
 }
 
 /* 房间的消息有变化：交给未读统计（只按成员这一路算） */
@@ -635,4 +683,5 @@ export function resetRoomStoreForTest(): void {
   state = { follows: [], current: undefined, rooms: {}, allRooms: {}, mode: 'owner' };
   listeners.clear();
   followListeners.clear();
+  officialAsked.clear();
 }
