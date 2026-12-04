@@ -12,7 +12,7 @@
 
 ## 关闭窗口后留在后台运行
 
-关闭窗口后留在后台运行（Windows 的系统托盘；macOS 的菜单栏，点程序坞图标把窗口叫回来，⌘Q 真正退出，2026-12-04 加的）：点 × 只是收起窗口，直播抓取、下载、房间新消息检查继续；托盘图标单击打开窗口，右键可以关掉这个功能或退出。设置页面有开关和「退出程序」按钮。`48tools.exe --quit` 可以让正在运行的程序正常退出（打包脚本的启动检查用它）
+关闭窗口后留在后台运行（Windows 的系统托盘；macOS 的菜单栏，点程序坞图标把窗口叫回来，⌘Q 真正退出，2026-12-04 加的。macOS 菜单栏上的图标不用彩色原画，和别的程序一样是单色的：圆角方块里镂空「48」，做成系统的模板图片，跟着菜单栏的明暗自动变黑 / 白，2026-12-04 用户要的；`app/trayTemplate.png`、`@2x`，由 `scripts/custom/macIcon.py` 生成；Windows 托盘照旧用彩色图标）：点 × 只是收起窗口，直播抓取、下载、房间新消息检查继续；托盘图标单击打开窗口，右键可以关掉这个功能或退出。设置页面有开关和「退出程序」按钮。`48tools.exe --quit` 可以让正在运行的程序正常退出（打包脚本的启动检查用它）
 
 - 代码：`main/src/custom/backgroundTray.mts`、`main/src/custom/backgroundChannel.ts`、`settings/BackgroundOption.tsx`
 - 接入点：`main/src/ProcessWindow.mts`（`keepInBackground`）、`main/src/custom/singleInstance.mts`（`--quit`）、`main/src/commend.mts`（`partial: true`，否则 `--quit` 会被当成未知参数报错）、`settings/SettingsPage.tsx`、`scripts/custom/pack.mjs`（启动检查）

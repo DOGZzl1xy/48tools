@@ -6,7 +6,7 @@ import { isTest, titleBarIcon } from '../utils.mjs';
 import { BackgroundChannel } from './backgroundChannel.js';
 
 /**
- * 关闭窗口后留在后台运行（Windows 右下角的系统托盘；macOS 屏幕顶上的菜单栏右边）。
+ * 关闭窗口后留在后台运行（Windows 右下角的系统托盘；macOS 屏幕顶上的菜单栏右边，图标是单色的，见 trayIcon）。
  * 原来点窗口右上角的 × 就是退出程序，正在进行的直播抓取、下载、房间新消息检查都会停。
  * 现在点 × 只是把窗口藏起来，程序继续运行；托盘里有一个 48tools 图标：
  *   - 单击图标：把窗口显示出来（再双击一次桌面上的快捷方式也可以）
@@ -100,8 +100,24 @@ function showTipOnce(): void {
   } catch { /* 提示出不来不影响使用 */ }
 }
 
-/* 托盘图标。macOS 菜单栏里的图标按「点」算大小，直接用 128px 的图会撑满整条菜单栏，缩成 18 点（视网膜屏用 36px） */
+/**
+ * 托盘图标。Windows 用彩色的程序图标。
+ * macOS 菜单栏用单色的「模板图片」（app/trayTemplate.png 和 @2x，scripts/custom/macIcon.py 生成）：和别的程序一样，
+ * 系统按菜单栏的明暗自动染成黑 / 白 / 灰。2026-12-04 用户要的，以前是缩小的彩色原画，在菜单栏里很突兀。
+ * 万一没有这个文件，退回缩小的彩色图（菜单栏按「点」算大小，缩成 18 点，视网膜屏 36px）。
+ */
 function trayIcon(): NativeImage {
+  if (isMac && titleBarIcon) {
+    // 文件名带 Template，Electron 自己会当成模板图片，并找同名的 @2x
+    const template: NativeImage = nativeImage.createFromPath(path.join(path.dirname(titleBarIcon), 'trayTemplate.png'));
+
+    if (!template.isEmpty()) {
+      template.setTemplateImage(true);
+
+      return template;
+    }
+  }
+
   const icon: NativeImage = nativeImage.createFromPath(titleBarIcon ?? '');
 
   if (icon.isEmpty()) return nativeImage.createEmpty();

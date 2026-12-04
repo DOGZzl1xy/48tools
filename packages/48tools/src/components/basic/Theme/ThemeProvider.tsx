@@ -101,7 +101,7 @@ function ThemeProvider(props: ThemeProviderProps): ReactElement {
       } else {
         document.body.removeAttribute('theme');
       }
-    });
+    }).ready.catch((): void => { /* custom：Mac 上启动时窗口刚显示、大小还在变，浏览器会取消过渡动画并报错；主题照样切过去了，见 custom/compat */ });
   }, [isDark]);
 
   useEffect(function(): void {

@@ -22,13 +22,13 @@ Mac 上要准备的：
 - ffmpeg：`brew install ffmpeg-full`（装在 `/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg`，设置里不选 ffmpeg 时 Mac 上默认就用它）。
   普通的 `brew install ffmpeg` 录制、下载够用，但没有 libass，切片压不了字幕；anaconda 自带的 ffmpeg 没有 libx264。
   缺什么在状态面板的「本机能力」里看得到（见 [capability/](../capability/README.md)）
-- `local/`（代理节点、token）每台电脑自己放一份，不提交；Mac 上的 xray 放 `local/xray/xray`（没有 .exe），国内口袋48 接口能直连的话可以不放
+- `local/`（代理节点、token、服务器密钥）每台电脑自己放一份，不提交。代理：`brew install xray`，`local/xray/` 里只放 `config.json` 就行（也可以自己放一个 `local/xray/xray`，没有 .exe），`local/pocket48.json` 的 `proxy` 写 xray 的 http 入口；在国内能直连口袋48 接口的话可以不配。自己那台服务器：`serverUrl`、`serverCertPin` 和这台设备自己的 `serverKey`（在服务器上发一把，不和别的设备共用）；内容包验签用的 `packPublicKey` 从已经配好的那台电脑抄过来（是公钥，不是秘密）
 
 跟着系统变的地方：
 
 - 标题栏：Mac 上也由界面画，左上角是系统的红黄绿按钮，标题栏左边让出它们的宽度（`windowTuning.mts`、`shell/AppShell.tsx` 的 `is-mac`）
 - 顶部菜单：Windows 去掉；Mac 留一个只有系统操作的菜单，否则输入框里 ⌘C / ⌘V 都不能用（`packages/main/src/custom/appMenu.mts`）
-- 关闭窗口后留在后台：Mac 上图标在屏幕顶上的菜单栏，点程序坞图标把窗口叫回来，⌘Q 真正退出（`backgroundTray.mts`）
+- 关闭窗口后留在后台：Mac 上图标在屏幕顶上的菜单栏（单色的模板图片，跟着菜单栏变黑 / 白），点程序坞图标把窗口叫回来，⌘Q 真正退出（`backgroundTray.mts`）
 - 快捷键提示：Mac 上显示 ⌘K / ⌘B（按键本来就同时认 Ctrl 和 ⌘）
 - 程序自己的数据：Windows 在 `%APPDATA%`，Mac 在 `~/Library/Application Support`（`common/platform.ts`）；有 `local/` 时照旧放 `local/`
 - API key 加密：Windows 用 DPAPI，Mac 用钥匙串（Electron 的 safeStorage 自己会选）
@@ -36,13 +36,14 @@ Mac 上要准备的：
 - 切片的显卡编码：Windows 是 NVIDIA 的 h264_nvenc，Mac 是 Apple 的 h264_videotoolbox（`highlight/highlightEncoder.ts`）
 - 本地打轴模型：Windows 下 sherpa-onnx 的 Windows 版，Mac（Apple 芯片）下 macOS arm64 版，装在 `~/Library/Application Support/48tools-plugins/aligner`（`highlight/alignerPlugin.ts`）
 - PATH：从「访达」打开的程序 PATH 里没有 Homebrew 和 `~/.local/bin`（找不到 ffmpeg、agy），主进程一开始补上（`packages/main/src/custom/macPath.mts`）
-- 程序图标：Mac 上是原画收进圆角方块（2026-11-23 定的方案 A，`statics/titleBarIconMac.icns`，由 `scripts/custom/macIcon.py` 生成）；Windows 照旧
+- 程序图标：Mac 上是原画收进圆角方块（2026-11-23 定的方案 A，`statics/titleBarIconMac.icns`，由 `scripts/custom/macIcon.py` 生成）；Windows 照旧。菜单栏图标也由这个脚本生成（`app/trayTemplate.png`、`@2x`）
+- 明暗主题的过渡动画：窗口先藏着、页面画好才显示，Mac 上显示的那一刻页面大小会变，启动时那次过渡被浏览器取消，控制台报「Viewport size changed」（主题照样切过去，看不出问题）。接住这个报错，不让它算成界面出错（`components/basic/Theme/ThemeProvider.tsx`，原版文件，只加了一个 `.ready.catch`）
 - 安装依赖：`node-nim` 不再跑它的安装脚本（`package.json` 的 `dependenciesMeta`）。它要从网易云信的发布列表下载 SDK，
   列表里已经没有 IM 的 SDK 了，任何系统上都装不上，以前每次 `yarn install` 都报这一个错；程序打包时本来也不带它
 
 切片：2026-11-23 原定 Mac 上先不切（回国时远程操控家里的 Windows）；2026-12-04 用户改成 Mac 上也要能切，并要显卡编码。
-在这台 M4 上全部测试（包括真的用 ffmpeg 合成成片的那几个）都过了；本地打轴模型在 Mac 上装好了，真的识别一段还没在 Mac 上跑过。
+在这台 M4 上全部测试（包括真的用 ffmpeg 合成成片的那几个）都过了（跑测试时把 `/opt/homebrew/opt/ffmpeg-full/bin` 放在 PATH 最前面：测试直接用 PATH 里的 `ffmpeg`，Anaconda 的排在前面时没有 libx264，真的合成的那二十来个会报「Option not found」）；本地打轴模型在 Mac 上装好了，真的识别一段还没在 Mac 上跑过。
 要靠本机装的东西的功能（ffmpeg 的字幕滤镜、显卡编码、agy、打轴模型）先探测再开，缺了不开始，并说清楚缺什么（[capability/](../capability/README.md)）。
 
 - 代码：`common/platform.ts`、`packages/main/src/custom/appMenu.mts`、`packages/main/src/custom/windowTuning.mts`、`packages/main/src/custom/backgroundTray.mts`、`packages/main/src/custom/macPath.mts`、`scripts/custom/pack.mjs`、`scripts/custom/macIcon.py`
-- 接入点：见各项后面括号里的文件
+- 接入点：见各项后面括号里的文件；原版文件里改的只有 `components/basic/Theme/ThemeProvider.tsx`（主题过渡的报错）

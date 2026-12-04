@@ -6,7 +6,8 @@ import * as process from 'node:process';
 
 /**
  * 启动应用时自动拉起口袋48代理（local/xray），并在应用运行期间守护它，退出应用时关掉。
- *   - 从程序所在目录、启动目录逐级往上找 local/xray/xray.exe（macOS 上是 local/xray/xray）和 local/xray/config.json，找不到就什么也不做
+ *   - 从程序所在目录、启动目录逐级往上找 local/xray/xray.exe（macOS 上是 local/xray/xray）和 local/xray/config.json，找不到就什么也不做。
+ *     macOS 上 local/xray 里可以只放 config.json，程序用 Homebrew 装的 xray（brew install xray，升级跟着 Homebrew 走）
  *   - 代理端口已经有程序在监听（例如手动双击 start-pocket48-proxy.cmd）时不重复启动，退出时也不去关它
  *   - 守护：每 15 秒检查一次，代理没在运行（崩溃了，或者被另一个 48tools 退出时关掉了）就重新启动
  *   - 上次 48tools 被强制结束留下的 xray：local/xray/xray.pid 里记着 xray 和启动它的 48tools 的进程号，
@@ -28,6 +29,12 @@ interface ListenAddress {
 
 const GUARD_INTERVAL: number = 15_000;
 const exeName: string = process.platform === 'win32' ? 'xray.exe' : 'xray';
+const HOMEBREW_XRAY: Array<string> = ['/opt/homebrew/bin/xray', '/usr/local/bin/xray'];
+
+/* local/xray 里没有 xray 本体时用哪个：macOS 上用 Homebrew 装的；别的系统没有 */
+function fallbackXray(): string | undefined {
+  return process.platform === 'darwin' ? HOMEBREW_XRAY.find((file: string): boolean => fs.existsSync(file)) : undefined;
+}
 
 let proxyProcess: ChildProcess | null = null;
 let adoptedPid: number | null = null; // 认领的上次遗留的 xray
@@ -44,14 +51,11 @@ function findProxyLocation(): ProxyLocation | undefined {
 
     for (let i: number = 0; i < 8; i++) {
       const xrayDir: string = path.join(dir, 'local', 'xray');
-      const location: ProxyLocation = {
-        xrayDir,
-        xrayExe: path.join(xrayDir, exeName),
-        config: path.join(xrayDir, 'config.json'),
-        pidFile: path.join(xrayDir, 'xray.pid')
-      };
+      const config: string = path.join(xrayDir, 'config.json');
+      const ownExe: string = path.join(xrayDir, exeName);
+      const xrayExe: string | undefined = fs.existsSync(ownExe) ? ownExe : fallbackXray();
 
-      if (fs.existsSync(location.xrayExe) && fs.existsSync(location.config)) return location;
+      if (xrayExe && fs.existsSync(config)) return { xrayDir, xrayExe, config, pidFile: path.join(xrayDir, 'xray.pid') };
 
       const parent: string = path.dirname(dir);
 

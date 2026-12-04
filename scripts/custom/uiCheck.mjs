@@ -8,7 +8,7 @@
  * 截图保存在系统临时目录的 48tools-ui-check 文件夹里（运行结束时会打印路径）。
  *
  * 注意：
- *   - 用的是测试窗口自己的一份数据（%APPDATA%\Electron），不是平时用的 48tools 的数据；
+ *   - 用的是测试窗口自己的一份数据（Windows 是 %APPDATA%\Electron，Mac 是 ~/Library/Application Support/Electron），不是平时用的 48tools 的数据；
  *     里面没有登录、没有关注成员时，房间相关的检查会标成「跳过」；登录失效了的话，自动切片的对话框也标成「跳过」
  *   - 主进程的报错这里收不到：要收的话把 UI_CHECK_MAIN 指到一个先接住报错、再启动 packages/main/lib/main.mjs 的包装脚本
  *   - 只看不改：不保存任何设置，不开始下载，不调用语音转文字的接口
@@ -55,7 +55,9 @@ const win = await app.firstWindow();
 // 资源加载失败时，报错里只有原因没有地址：把地址也带上，方便看是哪个文件
 win.on('console', (message) => message.type() === 'error'
   && errors.push(`${ message.text() }${ message.location()?.url ? ` (${ message.location().url })` : '' }`.slice(0, 300)));
-win.on('pageerror', (error) => errors.push(`页面报错：${ String(error).slice(0, 300) }`));
+const started = Date.now();
+
+win.on('pageerror', (error) => errors.push(`页面报错（第 ${ Math.round((Date.now() - started) / 1000) } 秒）：${ String(error).slice(0, 300) }`));
 
 async function go(hash, name, wait = 1500) {
   await win.evaluate((value) => (location.hash = value), hash);
@@ -196,7 +198,7 @@ try {
     if ((await item.count()) > 0) {
       await item.first().click();
       await sleep(700);
-      highlightDialog = win.locator('.ant-modal', { hasText: '做几个切片' });
+      highlightDialog = win.locator('.ant-modal', { hasText: '默认推荐切几个' });
       break;
     }
 

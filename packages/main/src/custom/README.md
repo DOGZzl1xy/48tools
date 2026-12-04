@@ -7,6 +7,8 @@
 
 启动应用时自动拉起 `local/xray` 代理并守护（每 15 秒检查，没在运行就重启），退出时关闭；认领上次强制结束留下的 xray
 
+macOS 上（2026-12-04）：`local/xray/` 里可以只放 `config.json`，程序用 Homebrew 装的 xray（`brew install xray`，`/opt/homebrew/bin/xray`）；`local/xray/xray` 存在时优先用它。这样不依赖 ClashX 之类有没有开着，48tools 自己走阿里云北京的节点（口袋48 的接口对海外 IP 返回 403）。`local/pocket48.json` 的 `proxy` 指向这个 xray 的 http 入口
+
 - 代码：`packages/main/src/custom/pocket48ProxyLauncher.mts`
 - 接入点：`packages/main/src/main.mts`
 
