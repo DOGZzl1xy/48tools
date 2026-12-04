@@ -19,7 +19,7 @@
 
 ## 主窗口：默认宽 1280、画好再显示（不闪白屏）、最小化时定时器不…
 
-主窗口：默认宽 1280、画好再显示（不闪白屏）、最小化时定时器不降频、缓存编译后的脚本
+主窗口：默认宽 1280、画好再显示（不闪白屏）、最小化时定时器不降频、缓存编译后的脚本；Windows 和 macOS 都隐藏系统标题栏，由界面画（macOS 的红黄绿按钮挪到和标题栏一样高的正中间）
 
 - 代码：`packages/main/src/custom/windowTuning.mts`
 - 接入点：`packages/main/src/ProcessWindow.mts`
@@ -37,3 +37,12 @@
 
 - 代码：`packages/main/src/custom/devShortcuts.mts`
 - 接入点：同上
+
+## macOS 顶部菜单
+
+Windows 上照旧去掉顶部菜单；macOS 上留一个只有系统操作的菜单（48tools / 编辑 / 窗口）：
+macOS 的 ⌘C / ⌘V / ⌘X / ⌘A / ⌘Z 挂在「编辑」菜单上，整个去掉的话输入框里不能复制粘贴；⌘Q、⌘H、⌘W、⌘M 也一样。
+⌘W 关窗口和点红色按钮一样，开着「关闭窗口后留在后台」时只是把窗口藏起来
+
+- 代码：`packages/main/src/custom/appMenu.mts`
+- 接入点：`packages/main/src/ProcessWindow.mts`（原来的 `Menu.setApplicationMenu(null)` 换成 `setupAppMenu()`）

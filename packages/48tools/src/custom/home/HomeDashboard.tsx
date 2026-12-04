@@ -33,6 +33,7 @@ import { useMemberDirectory, loadMemberDirectory, teamOf, type DirectoryState } 
 import { usePresenceState, type MemberPresence, type PresenceState } from '../room/presenceStore';
 import PresenceDot from '../room/PresenceDot';
 import { useTimeZone } from '../time/appTime';
+import { shortcutLabel } from '../common/platform';
 
 /**
  * 首页：常用功能的大卡片；关注的成员（未读数、最新一条消息，点一下进房间）；现在谁在直播（自动抓取是否在运行）；
@@ -315,7 +316,7 @@ function HomeDashboard(props: {}): ReactElement {
             使用手册
           </Button>
         </Space>
-        <p className="home-empty mt-[8px]">其他平台的功能（B站、抖音、微博等）在左边的侧边栏里，也可以按 Ctrl+K 搜索。</p>
+        <p className="home-empty mt-[8px]">其他平台的功能（B站、抖音、微博等）在左边的侧边栏里，也可以按 { shortcutLabel('K') } 搜索。</p>
       </section>
 
       <section>

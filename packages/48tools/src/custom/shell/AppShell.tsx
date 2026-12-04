@@ -26,6 +26,7 @@ import './shell.global.sass';
 import { shellNavGroups, defaultClosedGroups, findNavItem, type ShellNavGroup, type ShellNavItem } from './navConfig';
 import { useShellState, toggleSidebar, setQueueOpen, setPaletteOpen, setStatusOpen, type ShellState } from './shellStore';
 import { startBackgroundWork } from './startup';
+import { isMac, shortcutLabel } from '../common/platform';
 import CommandPalette from './CommandPalette';
 import DownloadQueuePanel from '../downloadQueue/DownloadQueuePanel';
 import HighlightDialog from '../highlight/HighlightDialog';
@@ -39,7 +40,7 @@ import type { StatusSummary } from '../status/statusSummary';
 
 /**
  * 应用外壳：左边是常驻的侧边栏（所有功能、下载队列、状态），右边是页面内容。
- * 原来要先回首页再进别的功能，现在可以直接在侧边栏切换；Ctrl+K 可以搜索功能，Ctrl+B 收起 / 展开侧边栏。
+ * 原来要先回首页再进别的功能，现在可以直接在侧边栏切换；Ctrl+K（macOS 是 ⌘K）可以搜索功能，Ctrl+B（⌘B）收起 / 展开侧边栏。
  * 页面本身不用改，仍然由原来的路由渲染。
  * 侧边栏的分组在 ./navConfig（按「做什么」分，其他平台和视频工具默认收着）。
  * 后台一直跑的事（房间新消息、在线状态、舆情、自动抓取……）在 ./startup 里统一启动和登记，这里只调一次。
@@ -185,7 +186,7 @@ function AppShell(props: Required<PropsWithChildren>): ReactElement {
     return (): void => window.removeEventListener('keydown', handleKeydown);
   }, []);
 
-  // 主进程隐藏了系统标题栏（Windows）时，由这里画标题栏
+  // 主进程隐藏了系统标题栏（Windows、macOS）时，由这里画标题栏；macOS 的红黄绿按钮在左边，标题栏的左边要让出来（shell.global.sass 的 .is-mac）
   const hasTitleBar: boolean = Boolean((navigator as Navigator & { windowControlsOverlay?: { visible: boolean } }).windowControlsOverlay?.visible);
   const queueLabel: string = running.length > 0 ? `下载队列（进行中 ${ running.length }）` : '下载队列';
   const queueButton: ReactElement = (
@@ -209,7 +210,7 @@ function AppShell(props: Required<PropsWithChildren>): ReactElement {
   );
 
   const collapseButton: ReactElement = (
-    <Tooltip title={ collapsed ? '展开侧边栏（Ctrl+B）' : '收起侧边栏（Ctrl+B）' }
+    <Tooltip title={ `${ collapsed ? '展开' : '收起' }侧边栏（${ shortcutLabel('B') }）` }
       placement={ hasTitleBar ? 'bottom' : 'right' }
       mouseEnterDelay={ 0.4 }
     >
@@ -220,7 +221,7 @@ function AppShell(props: Required<PropsWithChildren>): ReactElement {
   );
 
   return (
-    <div className={ `shell${ hasTitleBar ? ' has-titlebar' : '' }` }>
+    <div className={ `shell${ hasTitleBar ? ' has-titlebar' : '' }${ isMac ? ' is-mac' : '' }` }>
       {
         hasTitleBar ? (
           <header className="shell-titlebar">
@@ -242,11 +243,11 @@ function AppShell(props: Required<PropsWithChildren>): ReactElement {
               </div>
             )
           }
-          <Tooltip title={ collapsed ? '搜索功能（Ctrl+K）' : undefined } placement="right">
+          <Tooltip title={ collapsed ? `搜索功能（${ shortcutLabel('K') }）` : undefined } placement="right">
             <button className="shell-search" type="button" onClick={ (): void => setPaletteOpen(true) }>
               <IconSearchOutlined />
               <span>搜索功能</span>
-              <kbd>Ctrl K</kbd>
+              <kbd>{ shortcutLabel('K', ' ') }</kbd>
             </button>
           </Tooltip>
           <nav className="shell-nav">

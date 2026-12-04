@@ -4,6 +4,7 @@ import { promises as fsP } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as process from 'node:process';
+import { localAppDataDir } from '../common/platform';
 import { runFfmpeg, detectSilences } from './highlightFfmpeg';
 import { HighlightStopped } from './highlightGemini';
 import { parseRecognizerOutput, parseRecognizerFiles, type TimedToken } from './highlightTokens';
@@ -29,8 +30,8 @@ export const ALIGNER_TOKENS_FILE: string = path.join('model', ALIGNER_MODEL, 'to
 const WORK_FOLDER: string = 'work';
 
 export function alignerDir(): string {
-  // 没有 LOCALAPPDATA 时用它在 Windows 上的默认位置（原来退回到用户文件夹本身，那里找不到已经装好的插件）
-  return path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), '48tools-plugins', 'aligner');
+  // 没有 LOCALAPPDATA 时用它在 Windows 上的默认位置（原来退回到用户文件夹本身，那里找不到已经装好的插件）；macOS 在 ~/Library/Application Support
+  return path.join(localAppDataDir(), '48tools-plugins', 'aligner');
 }
 
 /* 插件文件夹里缺了哪些文件（都在就是装好了） */

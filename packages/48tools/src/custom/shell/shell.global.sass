@@ -42,6 +42,10 @@
   .shell-main
     margin-top: 0
 
+// macOS：系统按钮（红黄绿）在左上角，标题栏左边让出它们占的宽度（env(titlebar-area-x)），右边不用留
+.shell.is-mac .shell-titlebar
+  padding: 0 12px 0 calc(env(titlebar-area-x, 78px) + 4px)
+
 // ---------- 侧边栏 ----------
 .shell-sidebar
   display: flex

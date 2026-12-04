@@ -12,14 +12,14 @@
 
 ## 应用外壳
 
-应用外壳：常驻侧边栏（功能列表、下载队列、代理状态）、页面切换动效、Ctrl+K 搜索功能、Ctrl+B 收起侧边栏
+应用外壳：常驻侧边栏（功能列表、下载队列、代理状态）、页面切换动效、Ctrl+K 搜索功能、Ctrl+B 收起侧边栏（macOS 上是 ⌘K、⌘B，提示文字也跟着变）
 
 - 代码：`shell/AppShell.tsx`、`shell/navConfig.tsx`、`shell/shellStore.ts`、`shell/CommandPalette.tsx`、`shell/shell.global.sass`
 - 接入点：`src/index.tsx`（包住 `<Routers />`）
 
 ## 自绘标题栏
 
-自绘标题栏（Windows）：系统标题栏隐藏，标题由界面显示，右上角仍是系统的最小化 / 最大化 / 关闭按钮。从左右滑出的面板（下载队列等）从标题栏下面开始，否则它的关闭按钮落在拖动窗口的区域里点不动
+自绘标题栏（Windows、macOS）：系统标题栏隐藏，标题由界面显示，右上角仍是系统的最小化 / 最大化 / 关闭按钮（macOS 是左上角的红黄绿按钮，标题栏左边让出它们的宽度）。从左右滑出的面板（下载队列等）从标题栏下面开始，否则它的关闭按钮落在拖动窗口的区域里点不动
 
 - 代码：`shell/AppShell.tsx`、`packages/main/src/custom/windowTuning.mts`
 - 接入点：`packages/main/src/ProcessWindow.mts`

@@ -11,6 +11,8 @@ import { nativeTheme, type BrowserWindow, type BrowserWindowConstructorOptions, 
  *   - 关闭拼写检查（输入框都是成员名、地址，用不上）
  *   - Windows 上隐藏系统标题栏，由界面自己画（custom/shell/AppShell 的标题栏），右上角的最小化 / 最大化 / 关闭
  *     仍然是系统按钮。原因：部分 Windows 版本在暗色模式下不显示系统标题栏里的标题文字
+ *   - macOS 上也一样由界面画标题栏，左上角的红黄绿三个按钮还是系统的，位置挪到和标题栏一样高的正中间。
+ *     界面通过 navigator.windowControlsOverlay 知道标题栏被隐藏了、按钮占了多宽（env(titlebar-area-x)）
  * 颜色要和 packages/48tools/src/custom/theme/modernTheme.ts 的窗口底色一致。
  * 接入点：ProcessWindow.mts 创建主窗口的地方。
  */
@@ -27,13 +29,28 @@ function overlayOptions(isDark: boolean): TitleBarOverlayOptions {
   };
 }
 
+/* 系统标题栏怎么藏：Windows 留右上角的系统按钮；macOS 留左上角的红黄绿按钮，竖着放在标题栏正中 */
+function titleBarOptions(isDark: boolean): BrowserWindowConstructorOptions {
+  if (platform === 'win32') return { titleBarStyle: 'hidden', titleBarOverlay: overlayOptions(isDark) };
+
+  if (platform === 'darwin') {
+    return {
+      titleBarStyle: 'hidden',
+      titleBarOverlay: { height: TITLE_BAR_HEIGHT },
+      trafficLightPosition: { x: 14, y: Math.round((TITLE_BAR_HEIGHT - 16) / 2) }
+    };
+  }
+
+  return {};
+}
+
 export function tuneWindowOptions(options: BrowserWindowConstructorOptions, isDark: boolean): BrowserWindowConstructorOptions {
   return {
     ...options,
     width: Math.max(options.width ?? 0, 1_280),
     show: false,
     backgroundColor: isDark ? BG_DARK : BG_LIGHT,
-    ...(platform === 'win32' ? { titleBarStyle: 'hidden', titleBarOverlay: overlayOptions(isDark) } : {}),
+    ...titleBarOptions(isDark),
     webPreferences: {
       ...options.webPreferences,
       backgroundThrottling: false,

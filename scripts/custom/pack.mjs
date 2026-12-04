@@ -1,17 +1,20 @@
 /**
- * 只打包 Windows 64 位版本，输出到 build/48tools-win64/48tools.exe（双击即可启动）。
+ * 打包这台电脑能用的版本：在 Windows 上打 Windows 64 位，在 Mac 上打 macOS（Apple 芯片，arm64）。
+ *   - Windows：build/48tools-win64/48tools.exe（双击即可启动）
+ *   - macOS：build/48tools-mac-arm64/48tools.app（双击即可启动；用的是本机临时签名，只给这台 Mac 自己用）
  * 和原版 scripts/delivery.mjs 的步骤一样，区别：
- *   - 只编译 win64，不编译其他平台
+ *   - 只编译当前系统的一个版本，不编译其他平台
  *   - 直接用 node_modules/electron/dist 里已经下载好的 Electron，不再联网下载
  *     （Electron 42 起安装依赖时不再自动下载程序本体，dist 不存在时这里会先下载一次）
  *   - 不下载网易云信 SDK（node-nim，口袋48房间消息用），和开发模式一样
  *   - 打包完成后恢复开发模式用的主进程代码（packages/main/lib）
- * 程序启动时会从 exe 所在目录往上找仓库的 local/（代理和 token），所以 local/ 不会被打进程序目录。
- * 用法：node scripts/custom/packWin64.mjs（打包前先关掉正在运行的 build/48tools-win64/48tools.exe）
- *       加 --skip-build 只重新打包，不重新编译；加 --skip-smoke 跳过打包后的启动检查
- * 打包时把当前提交号写进 resources/app/build-info.json（想知道程序是哪次提交打的包时看这个文件）。
+ * 程序启动时会从程序所在目录往上找仓库的 local/（代理和 token），所以 local/ 不会被打进程序目录；
+ * 打好的程序要留在仓库的 build/ 里用（macOS 上也别拖进「应用程序」文件夹，否则找不到 local/）。
+ * 用法：node --run pack（或 pack:win / pack:mac，这两个会先核对是不是在对应的系统上）
+ *       打包前先关掉正在运行的那个 48tools；加 --skip-build 只重新打包，不重新编译；加 --skip-smoke 跳过打包后的启动检查
+ * 打包时把当前提交号写进 resources/app/build-info.json（macOS 在 48tools.app/Contents/Resources/app/ 里；想知道程序是哪次提交打的包时看这个文件）。
  * 打包后会自动启动一次程序（约 10 秒，会闪一下窗口），确认启动时界面没有报错，再关掉。
- * 注意：electron-builder 第一次运行时会下载 winCodeSign（给 exe 设置图标），里面有 macOS 的符号链接，
+ * 注意（Windows）：electron-builder 第一次运行时会下载 winCodeSign（给 exe 设置图标），里面有 macOS 的符号链接，
  *       没有管理员权限 / 开发者模式时解压会失败。解决办法：用 7za 加 -xr!darwin 解压到
  *       %LOCALAPPDATA%\electron-builder\Cache\winCodeSign\winCodeSign-2.6.0
  */
@@ -28,9 +31,43 @@ import lernaJson from '../../lerna.json' with { type: 'json' };
 
 const electronDist = path.join(cwd, 'node_modules/electron/dist');
 const electronVersion = require('electron/package.json').version;
-const outputDir = path.join(build, 'pack-win64');           // electron-builder 的输出目录
-const unpackedDir = path.join(outputDir, 'win-unpacked');
-const targetDir = path.join(build, '48tools-win64');         // 最终的程序目录
+const isMac = process.platform === 'darwin';
+
+/**
+ * 两个系统不一样的地方都在这里
+ *   - name / outputDir / unpackedDir：electron-builder 的输出目录（unpackedDir 里是打好的程序）
+ *   - targetDir：最终的程序目录；appExe：程序本身（启动检查用）
+ *   - electronExe：node_modules/electron/dist 里的 Electron 本体，看它在不在就知道下载过没有
+ */
+const PACK = isMac ? {
+  label: 'macOS arm64',
+  outputDir: path.join(build, 'pack-mac-arm64'),
+  unpackedDir: path.join(build, 'pack-mac-arm64', 'mac-arm64'),
+  targetDir: path.join(build, '48tools-mac-arm64'),
+  appExe: path.join(build, '48tools-mac-arm64', '48tools.app/Contents/MacOS/48tools'),
+  electronExe: path.join(electronDist, 'Electron.app/Contents/MacOS/Electron')
+} : {
+  label: 'win64',
+  outputDir: path.join(build, 'pack-win64'),
+  unpackedDir: path.join(build, 'pack-win64', 'win-unpacked'),
+  targetDir: path.join(build, '48tools-win64'),
+  appExe: path.join(build, '48tools-win64', '48tools.exe'),
+  electronExe: path.join(electronDist, 'electron.exe')
+};
+const outputDir = PACK.outputDir;     // electron-builder 的输出目录
+const unpackedDir = PACK.unpackedDir;
+const targetDir = PACK.targetDir;     // 最终的程序目录
+
+/* pack:win / pack:mac 只在对应的系统上打包（--only=win / --only=mac），免得以为打出了另一个系统的版本 */
+function checkPlatform() {
+  const only = process.argv.find((arg) => arg.startsWith('--only='))?.slice('--only='.length);
+
+  if (!only) return;
+
+  if (only === 'win' && process.platform !== 'win32') throw new Error('pack:win 只能在 Windows 上运行；这台电脑上用 node --run pack:mac');
+
+  if (only === 'mac' && !isMac) throw new Error('pack:mac 只能在 Mac 上运行；这台电脑上用 node --run pack:win');
+}
 
 /* 执行 node --run <script>，失败时报错（原版的 command 不检查退出码） */
 function runScript(script, dir) {
@@ -50,7 +87,7 @@ function runScript(script, dir) {
  * 重新安装依赖后直接打包的话 dist 还不存在，这里用 electron 自带的 install.js 下载一次。
  */
 async function ensureElectronDist() {
-  const exe = path.join(electronDist, 'electron.exe');
+  const exe = PACK.electronExe;
 
   if (await fse.pathExists(exe)) return;
 
@@ -62,9 +99,23 @@ async function ensureElectronDist() {
 
 /* 程序目录被占用（程序还开着）时提前报错，避免编译完才发现替换不了 */
 async function checkTargetNotRunning() {
-  const exe = path.join(targetDir, '48tools.exe');
+  const exe = PACK.appExe;
 
   if (!await fse.pathExists(exe)) return;
+
+  // macOS 不会锁住正在运行的程序文件，要看进程列表
+  if (isMac) {
+    let running = false;
+
+    try {
+      execFileSync('pgrep', ['-f', exe], { stdio: 'ignore' });
+      running = true; // pgrep 找到了才是退出码 0
+    } catch { /* 没在运行 */ }
+
+    if (running) throw new Error(`${ exe } 正在运行，请先退出 48tools（⌘Q 或菜单栏图标里的「退出 48tools」）再打包。`);
+
+    return;
+  }
 
   try {
     const handle = await fsP.open(exe, 'r+');
@@ -141,7 +192,11 @@ async function smokeTest(exe) {
 
   if (!exited) {
     try {
-      execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+      if (isMac) {
+        process.kill(child.pid, 'SIGKILL');
+      } else {
+        execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+      }
     } catch { /* noop */ }
 
     throw new Error('启动检查失败：程序没有响应 --quit（已经强制结束）。关闭窗口后程序会留在后台，--quit 是脚本让它退出的办法，不能坏');
@@ -176,6 +231,11 @@ function builderConfig() {
       target: [{ target: 'dir', arch: 'x64' }],
       icon: path.join(staticsDir, 'titleBarIcon.ico')
     },
+    mac: {
+      target: [{ target: 'dir', arch: 'arm64' }],
+      icon: path.join(staticsDir, 'titleBarIcon.icns'),
+      identity: null // 不找开发者证书签名；打好以后用本机临时签名（signMacApp）
+    },
     includeSubNodeModules: false,
     npmRebuild: false,
     nodeGypRebuild: false,
@@ -208,7 +268,30 @@ async function renameWithRetry(from, to, times = 20) {
   }
 }
 
-async function packWin64() {
+/**
+ * macOS：只留中文的语言包，然后给整个 .app 做一次本机临时签名（ad-hoc）。
+ * electron-builder 改了 Electron 的程序名和 Info.plist，原来的签名就对不上了；Apple 芯片的 Mac 上签名对不上的程序可能打不开，
+ * 所以重新签一次。临时签名只在这台 Mac 上有效，拷到别的 Mac 上要去掉隔离属性才能打开（见根目录 README）。
+ * 每次重新打包签名都会变，第一次读取保存的 API key 时系统可能会问「48tools 想使用钥匙串」，选「始终允许」。
+ */
+async function finishMacApp(dir) {
+  const app = path.join(dir, '48tools.app');
+  const lproj = await glob(path.join(app, 'Contents/Resources/*.lproj'));
+
+  await Promise.all(lproj.filter((file) => !/zh_CN/i.test(file)).map((file) => fse.remove(file)));
+  execFileSync('codesign', ['--force', '--deep', '--sign', '-', app], { stdio: 'inherit' });
+  execFileSync('codesign', ['--verify', '--deep', '--strict', app], { stdio: 'inherit' });
+}
+
+/* Windows：只保留中文语言包 */
+async function finishWinApp(dir) {
+  const locales = await glob(path.join(dir, 'locales/*.pak'), { windowsPathsNoEscape: true });
+
+  await Promise.all(locales.filter((file) => !/zh-CN/i.test(file)).map((file) => fse.remove(file)));
+}
+
+async function pack() {
+  checkPlatform();
   await checkTargetNotRunning();
   await ensureElectronDist();
 
@@ -241,16 +324,14 @@ async function packWin64() {
   ]);
 
   // 3. 打包
-  console.log(`⏳ 打包 win64（Electron ${ electronVersion }）`);
+  console.log(`⏳ 打包 ${ PACK.label }（Electron ${ electronVersion }）`);
   await builder.build({
-    targets: builder.Platform.WINDOWS.createTarget(),
+    targets: (isMac ? builder.Platform.MAC : builder.Platform.WINDOWS).createTarget(),
     config: builderConfig()
   });
 
-  // 4. 只保留中文语言包，写入版本号和许可文件
-  const locales = await glob(path.join(unpackedDir, 'locales/*.pak'), { windowsPathsNoEscape: true });
-
-  await Promise.all(locales.filter((file) => !/zh-CN/i.test(file)).map((file) => fse.remove(file)));
+  // 4. 只保留中文语言包（macOS 还要重新签名），写入版本号和许可文件（macOS 放在 48tools.app 旁边，不放进 .app 里）
+  await (isMac ? finishMacApp(unpackedDir) : finishWinApp(unpackedDir));
   await Promise.all([
     fsP.writeFile(path.join(unpackedDir, 'version'), `v${ lernaJson.version }`),
     fse.copy(path.join(cwd, 'LICENSE'), path.join(unpackedDir, 'LICENSE')),
@@ -270,13 +351,13 @@ async function packWin64() {
   // 7. 启动检查
   if (!process.argv.includes('--skip-smoke')) {
     console.log('⏳ 启动检查（会打开程序约 10 秒）');
-    await smokeTest(path.join(targetDir, '48tools.exe'));
+    await smokeTest(PACK.appExe);
   }
 
-  console.log(`✅ 打包完成：${ path.join(targetDir, '48tools.exe') }`);
+  console.log(`✅ 打包完成：${ isMac ? path.join(targetDir, '48tools.app') : PACK.appExe }`);
 }
 
-packWin64().catch((err) => {
+pack().catch((err) => {
   console.error('❌', err.message ?? err);
   process.exitCode = 1;
 });

@@ -1,5 +1,5 @@
 import { execArgv } from 'node:process';
-import { BrowserWindow, Menu, nativeTheme } from 'electron';
+import { BrowserWindow, nativeTheme } from 'electron';
 import { isDevelopment, isServe, isTest, titleBarIcon, createHtmlFilePath, createHtmlUrl, createInitialState, packageJson } from './utils.mjs';
 import { storeInit, getStore } from './store.mjs';
 import { commandLineOptions } from './commend.mjs';
@@ -16,6 +16,7 @@ import { guardAppWebContents } from './custom/windowGuards.mjs';
 import { registerDevShortcuts } from './custom/devShortcuts.mjs';
 import { tuneWindowOptions, showWhenReady } from './custom/windowTuning.mjs';
 import { keepInBackground } from './custom/backgroundTray.mjs';
+import { setupAppMenu } from './custom/appMenu.mjs';
 
 export let processWindow: BrowserWindow | null = null;
 
@@ -79,7 +80,7 @@ export function createWindow(): void {
     processWindow.loadFile(createHtmlFilePath('index'), { search: initialStateQs });
   }
 
-  Menu.setApplicationMenu(null); // 去掉顶层菜单
+  setupAppMenu(); // 去掉顶层菜单（macOS 留一个只有系统操作的菜单，见 custom/appMenu）
 
   /* 事件监听和拦截协议的绑定 */
   ipc();

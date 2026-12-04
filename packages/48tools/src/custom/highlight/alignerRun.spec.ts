@@ -54,7 +54,10 @@ describe('alignerRun', (): void => {
   test('插件在 LOCALAPPDATA 下面；没有这个环境变量时用它的默认位置，不是用户文件夹本身', (): void => {
     expect(alignerDir()).toBe(path.join(local, '48tools-plugins', 'aligner'));
     delete process.env.LOCALAPPDATA;
-    expect(alignerDir()).toBe(path.join(os.homedir(), 'AppData', 'Local', '48tools-plugins', 'aligner'));
+    // Windows 上是 LOCALAPPDATA 的默认位置；macOS 上是 ~/Library/Application Support
+    const fallback: Array<string> = process.platform === 'darwin' ? ['Library', 'Application Support'] : ['AppData', 'Local'];
+
+    expect(alignerDir()).toBe(path.join(os.homedir(), ...fallback, '48tools-plugins', 'aligner'));
   });
 
   test('四个文件都在才算装好，缺了哪个能说出来', (): void => {

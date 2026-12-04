@@ -47,21 +47,23 @@ describe('草稿里的别的图', (): void => {
   });
 
   test('小图和排好的那一帧放在哪里：录播取的照旧，上传的在切片的封面文件夹，封面库的小图在库里', (): void => {
-    const dir: string = path.join('D:', 'show', '.covers', '1');
-    const library: string = path.join('D:', '录播切片', '封面库', '成员', 'a.jpg');
+    // 要一个绝对路径的盘：Windows 上 path.join('D:', …) 是绝对路径，macOS 上不是，换成 /Volumes/D
+    const drive: string = process.platform === 'win32' ? 'D:' : path.join(path.sep, 'Volumes', 'D');
+    const dir: string = path.join(drive, 'show', '.covers', '1');
+    const library: string = path.join(drive, '录播切片', '封面库', '成员', 'a.jpg');
     const both: ClipDraft = pickPicture(pickPicture(draft, 'picture-1.jpg'), library);
 
     expect(candidateThumb(dir, both, 1)).toBe(path.join(dir, 'thumb-2.jpg'));
     expect(candidateThumb(dir, both, 2)).toBe(path.join(dir, 'picture-1.thumb.jpg'));
     expect(candidateThumb(dir, both, 3)).toBe(libraryThumb(library));
-    expect(libraryThumb(library)).toBe(path.join('D:', '录播切片', '封面库', '成员', '.thumbs', 'a.jpg'));
+    expect(libraryThumb(library)).toBe(path.join(drive, '录播切片', '封面库', '成员', '.thumbs', 'a.jpg'));
     expect(candidateFrame(dir, both, 0)).toBe(frameFile(dir, 0));
     expect(candidateFrame(dir, both, 2)).toBe(path.join(dir, 'picture-1.frame.jpg'));
     expect(path.dirname(candidateFrame(dir, both, 3))).toBe(dir); // 每个切片右边不一样，排好的放在自己这里
     expect(picturePath(dir, 'picture-1.jpg')).toBe(path.join(dir, 'picture-1.jpg'));
     expect(picturePath(dir, library)).toBe(library);
     expect(isLibraryFile(library)).toBe(true);
-    expect(isLibraryFile(path.join('D:', '下载', 'a.jpg'))).toBe(false);
+    expect(isLibraryFile(path.join(drive, '下载', 'a.jpg'))).toBe(false);
   });
 });
 

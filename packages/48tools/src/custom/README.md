@@ -55,10 +55,10 @@
 | `pocket48Proxy/` | 口袋48 专用代理、本机私有配置（local/pocket48.json）、请求那一层 | 口袋48接口走代理、接口默认 20 秒超时；打包后的程序也能找到 local/；直播录制断线重连也走代理；首页「口袋48代理」设置；登录弹窗自动填入 local/pocket48.json 的 to… | [pocket48Proxy/README](pocket48Proxy/README.md) |
 | `pocket48Api/` | 口袋48 接口出错时给用户看的说明 | 首页「口袋48代理」按钮显示代理是否在运行 | [pocket48Api/README](pocket48Api/README.md) |
 | `pocket48Headers/` | 模拟的口袋48 客户端版本和请求头 | 请求头模拟 iOS 口袋48 7.1.48 | [pocket48Headers/README](pocket48Headers/README.md) |
-| `common/` | 几个模块共用的小工具（IndexedDB、等待、读写 JSON、回收站） | 几个模块共用的小工具 | [common/README](common/README.md) |
-| `buildInfo/` | 窗口标题上的版本和提交号 | 窗口标题加「-custom」；只打包 Windows 64 位 | [buildInfo/README](buildInfo/README.md) |
-| `packages/main/src/custom/` | 主进程：托盘、单实例、窗口、代理守护、系统加密 | 启动应用时自动拉起 local/xray 代理并守护；只允许运行一个 48tools；主窗口：默认宽 1280、画好再显示（不闪白屏）、最小化时定时器不…；主窗口、播放器窗口禁止跳到外部网页 / 打开新窗口；开发模式 F5 / Ctrl+R 刷新、F12 开发者工具 | [main/README](../../../main/src/custom/README.md) |
-| `compat/` | 跟着 Electron、依赖升级要做的兼容 | Electron 从 35 升到 45 | [compat/README](compat/README.md) |
+| `common/` | 几个模块共用的小工具（IndexedDB、等待、读写 JSON、回收站、按系统区分） | 几个模块共用的小工具；按系统区分的几件小事 | [common/README](common/README.md) |
+| `buildInfo/` | 窗口标题上的版本和提交号 | 窗口标题加「-custom」；打包这台电脑能用的版本（Windows 64 位 / macOS Apple 芯片） | [buildInfo/README](buildInfo/README.md) |
+| `packages/main/src/custom/` | 主进程：托盘、单实例、窗口、代理守护、系统加密 | 启动应用时自动拉起 local/xray 代理并守护；只允许运行一个 48tools；主窗口：默认宽 1280、画好再显示（不闪白屏）、最小化时定时器不…；主窗口、播放器窗口禁止跳到外部网页 / 打开新窗口；开发模式 F5 / Ctrl+R 刷新、F12 开发者工具；macOS 顶部菜单 | [main/README](../../../main/src/custom/README.md) |
+| `compat/` | 跟着 Electron、依赖升级要做的兼容；Windows 和 macOS 一套代码 | Electron 从 35 升到 45；macOS 适配 | [compat/README](compat/README.md) |
 | `player/` | 回放窗口：弹幕跟着播放进度出现 | 回放窗口的弹幕跟着播放进度出现 | [player/README](player/README.md) |
 | `security/` | 安全：只用浏览器打开 http(s) 链接 | 只用浏览器打开 http(s) 链接 | [security/README](security/README.md) |
 | `table/` | 表格里的「操作」列、录播下载页的表格 | 表格「操作」列；录播下载页 | [table/README](table/README.md) |
@@ -87,6 +87,9 @@
   否则数据变了界面不刷新。正确的做法：数据放进 store，用 `useSyncExternalStore` 之类的 hook 取出来，再从它算出要显示的值；
   更新时生成新的对象（参考 `downloadQueue/downloadQueue.ts`、`settings/settingsStore.ts`、`room/roomStore.ts`）。
 - 提示词、成片和封面的排版、配色和「多端同步」那一行列的几项配置，程序里的 `custom/basic/` 只是自带的默认内容。要改自己实际在用的那一份，改内容包的源文件并重新打包发布（见 [basic/README.md](basic/README.md)），不要改 `custom/basic/`。
+- 同一套代码跑在 Windows 和 macOS 上：要按系统分开的地方（快捷键的写法、程序数据放在哪个文件夹、是不是 macOS）
+  从 `common/platform.ts` 取，不要各自判断 `process.platform`；主进程里按系统分开的地方集中在 `packages/main/src/custom/`。
+  改完要想一下另一个系统上会怎样，哪些功能目前只在 Windows 上有，见 [compat/README.md](compat/README.md) 的「macOS 适配」。
 - 口袋48的接口地址和请求头都是抓包得来的，过期时界面会提示「可能需要重新抓包更新」，到时更新
   `pocket48Headers/pocket48ClientInfo.ts` 和 `services/48/index.ts`。
 
@@ -95,6 +98,7 @@
 - 单元测试：`custom/` 下的 `*.spec.ts`，在 `packages/48tools` 目录运行 `node --run test`。`CUSTOM_BASIC=true node --run test` 只测程序自带的默认内容（75 个文件，609 个测试）；本机有内容包的源文件时，不带这个环境变量会先装上它再跑，连它自己的测试一起（见 [basic/README.md](basic/README.md)）。提交前两种都要过。
   其中 `highlight/highlightPipeline.spec.ts` 最后一组测试是真的把录播切片跑一遍（下载、问 Gemini、合成；也可以只下载），平时跳过，
   要跑时按那个文件开头的说明设置环境变量。
+  Mac 上要用带 libass 的 ffmpeg（`brew install ffmpeg-full`，装好后把它的 `bin` 放在 PATH 最前面）：Homebrew 普通的 `ffmpeg` 没有字幕和文字滤镜，这几组测试会失败而不是跳过。
   `bilibili/gongyanSource.spec.ts`（把几段录像接起来）和 `highlight/highlightStagePipeline.spec.ts`（公演切片完整走一遍：假的 Gemini、
   真的剪和合成，约 40 秒；`STAGE_KEEP=<文件夹>` 可以把成片和封面留下来看）、`highlight/highlightDraftPipeline.spec.ts`
   （直播切片从写标题到渲染、改标题走一遍；`DRAFT_KEEP` 同上）、`highlightSharp.spec.ts`、`radioPhotos.spec.ts`、`highlightCoverPicture.spec.ts` 里做图的部分要用本机的 ffmpeg，没有时跳过。

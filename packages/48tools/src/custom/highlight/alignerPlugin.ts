@@ -11,6 +11,7 @@ import {
   alignerDir, isAlignerInstalled, missingAlignerFiles, runTool,
   ALIGNER_RUNTIME, ALIGNER_MODEL, ALIGNER_MARKER, ALIGNER_EXE, ALIGNER_MODEL_FILE, ALIGNER_TOKENS_FILE
 } from './alignerRun';
+import { isWindows } from '../common/platform';
 
 /**
  * 录播自动切片的「本地打轴」插件的安装和卸载。插件是一个可选安装的本地语音识别模型，用来给字幕定时间（见 ./highlightTokens）；
@@ -57,6 +58,9 @@ const MARKER_VERSION: number = 1;
 const KEEP_IN_BIN: Array<string> = ['sherpa-onnx-offline.exe', 'onnxruntime.dll', 'onnxruntime_providers_shared.dll'];
 
 export const ALIGNER_DOWNLOAD_MB: number = Math.round(TOTAL_BYTES / 1_048_576);
+
+/* 下载的运行程序是 Windows 版（exe + dll），解压用的也是 Windows 自带的 tar.exe；其他系统上先不提供安装 */
+export const ALIGNER_SUPPORTED: boolean = isWindows;
 
 /* ---------- 安装的状态（设置页显示用） ---------- */
 export interface AlignerState {
@@ -159,6 +163,12 @@ function tarExe(): string {
  */
 export async function installAligner(): Promise<void> {
   if (state.busy) return;
+
+  if (!ALIGNER_SUPPORTED) {
+    setState({ error: '本地打轴模型目前只有 Windows 版，这台电脑上切片时由 Gemini 给时间。' });
+
+    return;
+  }
 
   const dir: string = alignerDir();
   const downloadDir: string = path.join(dir, 'download');

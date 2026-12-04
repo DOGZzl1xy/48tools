@@ -1,8 +1,10 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import * as fs from 'node:fs';
 import { promises as fsP } from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import * as process from 'node:process';
+import { isMac } from '../common/platform';
 import { HighlightStopped } from './highlightGemini';
 import type { FontSet } from './highlightAss';
 import type { Silence } from './highlightTypes';
@@ -164,16 +166,23 @@ const sourceHanFiles: Array<string> = [
 
 /**
  * 成片用的字体：电脑上装了思源黑体（四个粗细的 otf）就用它，复制到工作文件夹的 fonts/ 里让 ffmpeg 读；
- * 没装就用 Windows 自带的微软雅黑
+ * 没装就用系统自带的：Windows 是微软雅黑，macOS 是苹方（em 是字体的上下高度和字号的比例：雅黑 2703/2048，苹方 1400/1000）
  * @param { string } workDir - 成片的工作文件夹
  */
 export async function pickFonts(workDir: string): Promise<FontSet> {
-  const dirs: Array<string> = [
+  const dirs: Array<string> = isMac ? [
+    path.join(os.homedir(), 'Library/Fonts'),
+    '/Library/Fonts'
+  ] : [
     path.join(process.env.LOCALAPPDATA ?? '', 'Microsoft/Windows/Fonts'),
     path.join(process.env.WINDIR ?? 'C:/Windows', 'Fonts')
   ];
   const found: string | undefined = dirs.find(
     (dir: string): boolean => sourceHanFiles.every((name: string): boolean => fs.existsSync(path.join(dir, name))));
+
+  if (!found && isMac) {
+    return { text: 'PingFang SC', heavy: 'PingFang SC', heavyBold: true, regular: 'PingFang SC', em: 1.4 };
+  }
 
   if (!found) {
     return { text: 'Microsoft YaHei', heavy: 'Microsoft YaHei', heavyBold: true, regular: 'Microsoft YaHei', em: 1.32 };

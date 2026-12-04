@@ -1,8 +1,8 @@
 import { promises as fsP } from 'node:fs';
-import * as os from 'node:os';
 import * as path from 'node:path';
 import * as process from 'node:process';
 import { getLocalConfigRoot } from '../pocket48Proxy/pocket48Proxy';
+import { appDataDir } from '../common/platform';
 import type { ShowInfo, ShowItem } from './highlightShow';
 
 /**
@@ -28,7 +28,7 @@ export function showBackupDir(): string | undefined {
 
   const root: string | undefined = getLocalConfigRoot();
 
-  return root ? path.join(root, 'local', 'show-backup') : path.join(process.env.APPDATA || os.homedir(), '48tools-custom', 'show-backup');
+  return root ? path.join(root, 'local', 'show-backup') : path.join(appDataDir(), '48tools-custom', 'show-backup');
 }
 
 /* 挑过了没有：写过字幕（挑完以后的那一步）或者做成过切片的才算 */

@@ -13,7 +13,9 @@
     "update-version": "milktea-esm update",
     "update-version:dev": "milktea-esm update --__DEV__",
     "build": "node scripts/delivery.mjs",
-    "pack:win": "node scripts/custom/packWin64.mjs",
+    "pack": "node scripts/custom/pack.mjs",
+    "pack:win": "node scripts/custom/pack.mjs --only=win",
+    "pack:mac": "node scripts/custom/pack.mjs --only=mac",
     "build:cn": "ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-binaries/ PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm run build",
     "build:ci": "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm run build",
     "build:png": "ffmpeg -i statics/titleBarIcon512.png -vf scale=128:128 app/titleBarIcon.png",
@@ -86,6 +88,11 @@
     "@types/react-dom": "^19",
     "express/cookie": "^0.7.0",
     "express/path-to-regexp": "^0.1.10"
+  },
+  "dependenciesMeta": {
+    "node-nim": {
+      "built": false
+    }
   },
   "lint-staged": {
     "**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}": "cross-env COMMITLINT=1 eslint --cache --cache-location .eslintcache --no-warn-ignored",

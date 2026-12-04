@@ -6,23 +6,27 @@ import { isTest, titleBarIcon } from '../utils.mjs';
 import { BackgroundChannel } from './backgroundChannel.js';
 
 /**
- * 关闭窗口后留在后台运行（Windows 右下角的系统托盘）。
+ * 关闭窗口后留在后台运行（Windows 右下角的系统托盘；macOS 屏幕顶上的菜单栏右边）。
  * 原来点窗口右上角的 × 就是退出程序，正在进行的直播抓取、下载、房间新消息检查都会停。
  * 现在点 × 只是把窗口藏起来，程序继续运行；托盘里有一个 48tools 图标：
  *   - 单击图标：把窗口显示出来（再双击一次桌面上的快捷方式也可以）
  *   - 右键图标：显示主窗口 / 关闭窗口后留在后台（可以关掉，关掉后 × 就恢复成退出）/ 退出 48tools
  * 真正退出的三种办法：托盘菜单里的「退出 48tools」、设置页面里的「退出程序」、命令行 `48tools.exe --quit`（见 ./singleInstance）。
+ * macOS 上另外：⌘Q / 程序坞右键「退出」也是真正退出；点程序坞里的图标把藏起来的窗口显示出来。
+ * macOS 的菜单栏图标单击就弹出菜单（系统的习惯），不会直接打开窗口；第一次藏起来时也不弹提示（窗口藏起来、程序坞图标还在，是 macOS 的常规行为）。
  * 窗口藏起来后页面仍然在运行，定时器不会被降频（./windowTuning 里关掉了 backgroundThrottling）。
  * 「留在后台」这个开关存在程序配置目录的 custom-main.json 里，默认打开。
  * 自动化测试（TEST=true）时不启用。
  * 接入点：ProcessWindow.mts 创建主窗口之后调用 keepInBackground。
  */
-const supported: boolean = platform === 'win32' && !isTest;
+const supported: boolean = (platform === 'win32' || platform === 'darwin') && !isTest;
+const isMac: boolean = platform === 'darwin';
 let enabled: boolean = true;
 let quitting: boolean = false;
 let tipShown: boolean = false;
 let tray: Tray | null = null;
 let appHooked: boolean = false;
+let currentWin: BrowserWindow | null = null; // 程序坞图标被点时要显示的窗口（macOS）
 
 function settingsFile(): string {
   return path.join(app.getPath('userData'), 'custom-main.json');
@@ -82,9 +86,9 @@ function refreshTrayMenu(win: BrowserWindow): void {
   ]));
 }
 
-/* 第一次藏到后台时提示一下，免得以为程序已经退出了 */
+/* 第一次藏到后台时提示一下，免得以为程序已经退出了（只有 Windows 有气泡提示） */
 function showTipOnce(): void {
-  if (tipShown || !tray) return;
+  if (tipShown || !tray || isMac) return;
 
   tipShown = true;
 
@@ -94,6 +98,17 @@ function showTipOnce(): void {
       content: '直播抓取、下载和房间新消息检查会继续。单击这个图标打开窗口，右键可以退出。'
     });
   } catch { /* 提示出不来不影响使用 */ }
+}
+
+/* 托盘图标。macOS 菜单栏里的图标按「点」算大小，直接用 128px 的图会撑满整条菜单栏，缩成 18 点（视网膜屏用 36px） */
+function trayIcon(): NativeImage {
+  const icon: NativeImage = nativeImage.createFromPath(titleBarIcon ?? '');
+
+  if (icon.isEmpty()) return nativeImage.createEmpty();
+
+  if (!isMac) return icon;
+
+  return nativeImage.createFromBuffer(icon.resize({ width: 36, height: 36, quality: 'best' }).toPNG(), { scaleFactor: 2 });
 }
 
 export function keepInBackground(win: BrowserWindow): void {
@@ -115,16 +130,21 @@ export function keepInBackground(win: BrowserWindow): void {
 
   enabled = readEnabled();
 
+  currentWin = win;
+
   if (!appHooked) {
     appHooked = true;
     app.on('before-quit', (): void => {
       quitting = true;
     });
+
+    // macOS：点程序坞里的图标时，窗口藏着就显示出来（窗口已经关掉的情况由 main.mts 新建）
+    app.on('activate', (): void => {
+      if (currentWin && !currentWin.isDestroyed()) showWindow(currentWin);
+    });
   }
 
-  const icon: NativeImage = nativeImage.createFromPath(titleBarIcon ?? '');
-
-  tray = new Tray(icon.isEmpty() ? nativeImage.createEmpty() : icon);
+  tray = new Tray(trayIcon());
   tray.setToolTip('48tools');
   tray.on('click', (): void => showWindow(win));
   refreshTrayMenu(win);
@@ -145,5 +165,7 @@ export function keepInBackground(win: BrowserWindow): void {
   win.once('closed', (): void => {
     tray?.destroy();
     tray = null;
+
+    if (currentWin === win) currentWin = null;
   });
 }

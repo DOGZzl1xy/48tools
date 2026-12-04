@@ -59,6 +59,8 @@ __metadata:
       optional: true
     "@48tools/postcss-plugin-remove-classnames":
       optional: true
+    node-nim:
+      built: false
   languageName: unknown
   linkType: soft
 

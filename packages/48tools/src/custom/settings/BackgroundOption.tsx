@@ -7,13 +7,13 @@ import { BackgroundChannel } from '@48tools/main/src/custom/backgroundChannel';
 
 /**
  * 设置页面里的「后台运行」：
- *   - 开关：关闭窗口后是留在后台（系统托盘）继续运行，还是直接退出
+ *   - 开关：关闭窗口后是留在后台（Windows 的系统托盘 / macOS 的菜单栏）继续运行，还是直接退出
  *   - 退出程序：留在后台时，点窗口的 × 不会退出，这里提供一个真正退出的按钮（托盘图标的右键菜单里也有）
  * 开关的状态存在主进程那边（main/src/custom/backgroundTray），托盘菜单里改了，这里也会跟着变。
  * 接入点：custom/settings/SettingsPage.tsx。
  */
 interface BackgroundState {
-  supported: boolean; // 这个系统上有没有这个功能（目前只有 Windows）
+  supported: boolean; // 这个系统上有没有这个功能（Windows 和 macOS 有）
   enabled: boolean;
 }
 

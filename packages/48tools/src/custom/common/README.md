@@ -9,3 +9,12 @@
 
 - 代码：`common/idb.ts`、`common/util.ts`
 - 接入点：无
+
+## 按系统区分的几件小事
+
+按系统区分的几件小事：现在是不是 macOS（`isMac`、`isWindows`）、快捷键怎么写（`shortcutLabel('K')` 在 Windows 上是「Ctrl+K」，macOS 上是「⌘K」）、
+程序自己的数据放在哪个文件夹（`appDataDir()`、`localAppDataDir()`：Windows 是 `%APPDATA%` / `%LOCALAPPDATA%`，macOS 是 `~/Library/Application Support`）。
+设置了 `APPDATA` / `LOCALAPPDATA` 环境变量时任何系统都用它（单元测试靠它把文件放进临时文件夹）
+
+- 代码：`common/platform.ts`
+- 接入点：无（`shell/AppShell.tsx`、`home/HomeDashboard.tsx`、`highlight/glossaryFile.ts`、`highlight/showBackup.ts`、`highlight/alignerRun.ts`、`highlight/highlightFfmpeg.ts`、`sync/packSync.ts` 在用）

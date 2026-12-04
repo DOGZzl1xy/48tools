@@ -2,12 +2,14 @@ import { useEffect, type ReactElement } from 'react';
 import { Button, Popconfirm, Progress, Space, Tag, Typography } from 'antd';
 import Row from '../settings/SettingsRow';
 import {
-  useAlignerState, installAligner, cancelAlignerInstall, uninstallAligner, refreshAlignerInstalled, ALIGNER_DOWNLOAD_MB, type AlignerState
+  useAlignerState, installAligner, cancelAlignerInstall, uninstallAligner, refreshAlignerInstalled, ALIGNER_DOWNLOAD_MB, ALIGNER_SUPPORTED,
+  type AlignerState
 } from './alignerPlugin';
 
 /**
  * 设置页面「录播切片」里的一行：本地打轴模型（可选）的安装 / 卸载。
  * 装的是什么、装在哪见 ./alignerPlugin。接入点：./HighlightOption。
+ * 目前只有 Windows 版（macOS 上显示「暂不支持」，不给安装按钮）。
  */
 function AlignerOption(props: {}): ReactElement {
   const state: AlignerState = useAlignerState();
@@ -16,6 +18,14 @@ function AlignerOption(props: {}): ReactElement {
   useEffect(function(): void {
     refreshAlignerInstalled();
   }, []);
+
+  if (!ALIGNER_SUPPORTED && !state.installed) {
+    return (
+      <Row label="本地打轴模型（可选）">
+        <Typography.Text className="text-[12px]" type="secondary">目前只有 Windows 版；这台电脑上切片时由 Gemini 给字幕时间。</Typography.Text>
+      </Row>
+    );
+  }
 
   return (
     <Row label="本地打轴模型（可选）">

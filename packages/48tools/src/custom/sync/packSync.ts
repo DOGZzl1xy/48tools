@@ -1,8 +1,7 @@
 import * as fs from 'node:fs';
-import * as os from 'node:os';
 import * as path from 'node:path';
-import * as process from 'node:process';
 import { getLocalConfigRoot, getPocket48LocalConfig, type Pocket48LocalConfig } from '../pocket48Proxy/pocket48Proxy';
+import { appDataDir } from '../common/platform';
 import { getServerConfig, requestServerJson, type ServerClientConfig } from '../server/serverClient';
 import { taskOk, taskFailed, taskOff } from '../status/taskRegistry';
 import { installPack, resetPack } from './packRegistry';
@@ -233,7 +232,7 @@ function localConfig(): Pocket48LocalConfig {
 export function packCacheDir(): string {
   const root: string | undefined = getLocalConfigRoot();
 
-  return root ? path.join(root, 'local', 'pack-cache') : path.join(process.env.APPDATA || os.homedir(), '48tools-custom', 'pack-cache');
+  return root ? path.join(root, 'local', 'pack-cache') : path.join(appDataDir(), '48tools-custom', 'pack-cache');
 }
 
 function presence(): ServerClientConfig {
