@@ -5,6 +5,8 @@ import { useSettingOverrides, setSetting, resolveSetting, type CustomSettings, t
 import Row from '../settings/SettingsRow';
 import { resolveSttConfig } from './transcribeStore';
 import { testSttConfig, sttDefaults, TranscribeError, type SttConfig } from './transcribeApi';
+import { useServerVoiceStatus, type ServerVoiceStatus } from './serverVoiceWatcher';
+import { showTime } from '../time/appTime';
 
 /**
  * 设置页面里的「语音转文字」：选接口类型，填 API key、模型、接口地址，点「测试」检查能不能用。
@@ -14,6 +16,7 @@ import { testSttConfig, sttDefaults, TranscribeError, type SttConfig } from './t
  * 两种接口各存各的 key：切换类型不会把一个服务商的 key 发给另一个。
  * key 只保存在这台电脑上（和其他设置一样在 localStorage；也可以写在 local/pocket48.json 里，键名同设置项），
  * 只会发给这里填的接口地址。
+ * 配置了在线状态服务时多一行「服务器转好的」：本机存了多少条服务器转好的语音文字、上次什么时候拉的（见 ./serverVoiceWatcher）。
  * 接入点：custom/settings/SettingsPage.tsx。
  */
 type SettingKey = 'sttGeminiKey' | 'sttGeminiModel' | 'sttGeminiBaseUrl' | 'sttOpenaiKey' | 'sttOpenaiModel' | 'sttOpenaiBaseUrl';
@@ -33,6 +36,7 @@ function TranscribeOption(props: {}): ReactElement {
   const config: SttConfig = resolveSttConfig(overrides);
   const names: { key: SettingKey; model: SettingKey; baseUrl: SettingKey } = keysOf[config.provider];
   const fromFile: boolean = !overrides[names.key] && !!(getPocket48LocalConfig() as CustomSettings)[names.key]; // key 来自 local/pocket48.json
+  const voices: ServerVoiceStatus = useServerVoiceStatus();
   const [testing, setTesting]: [boolean, D<S<boolean>>] = useState(false);
   const [result, setResult]: [{ ok: boolean; text: string } | null, D<S<{ ok: boolean; text: string } | null>>]
     = useState<{ ok: boolean; text: string } | null>(null);
@@ -107,6 +111,17 @@ function TranscribeOption(props: {}): ReactElement {
       <Row label="参考聊天内容">
         <Switch checked={ resolveSetting(overrides, 'sttHints') !== false } onChange={ handleHintsChange } />
       </Row>
+      {
+        voices.configured ? (
+          <Row label="服务器转好的" hint="服务器上已经转好的语音文字，每 30 分钟拉一次存到本机：房间里的语音直接显示，搜索和导出也用得上。觉得哪条不对，点它后面的「重新转」用上面的接口再转。">
+            <Typography.Text type={ voices.error ? 'danger' : 'secondary' }>
+              { `本机存了 ${ voices.total ?? 0 } 条` }
+              { voices.lastOkAt ? `，上次拉到是 ${ showTime(voices.lastOkAt, 'MM-DD HH:mm') }` : '' }
+              { voices.error ? `；上一次没拉成：${ voices.error }，过一会儿会自动再拉` : '' }
+            </Typography.Text>
+          </Row>
+        ) : null
+      }
       <Row label="测试" hint="用上面的 key 取一次模型列表，确认 key 能用、模型名称没写错。不会产生转写费用。">
         <Button loading={ testing } disabled={ !config.apiKey } onClick={ handleTestClick }>测试</Button>
         {

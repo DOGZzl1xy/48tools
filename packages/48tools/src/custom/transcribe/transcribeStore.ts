@@ -4,7 +4,8 @@ import { getSettingOverrides, resolveSetting, type CustomSettings, type SttProvi
 import { getRoomState, type RoomState } from '../room/roomStore';
 import { readRoomCacheBetween } from '../room/roomCache';
 import { transcribeAudio, audioMimeType, sttDefaults, TranscribeError, type SttConfig } from './transcribeApi';
-import { getTranscript, putTranscript, getAudio, putAudio, type AudioRecord, type TranscriptRecord } from './transcriptCache';
+import { getTranscript, putTranscript, getAudio, putAudio, getServerVoice, type AudioRecord, type TranscriptRecord } from './transcriptCache';
+import type { ServerVoiceRecord } from './serverVoiceCore';
 import { buildVoiceHints, hintWindow } from './voiceHints';
 
 /**
@@ -12,12 +13,15 @@ import { buildVoiceHints, hintWindow } from './voiceHints';
  * 流程：点「转文字」→ 下载语音（已经存过就用本地的）→ 找出语音前后的文字当参考（./voiceHints，设置里可以关）
  * → 发给接口 → 文字和语音都存到本地（./transcriptCache）。
  * 以后再看到同一条语音，直接从本地读出文字，不再请求接口。
+ * 服务器已经转好的（./serverVoiceWatcher 定时拉下来的）不用点就直接显示，标着 source: 'server'；
+ * 自己点「重新转」以后以自己这次的为准，服务器的不会再盖回来。
  */
 export interface TranscriptState {
   status: 'loading' | 'done' | 'error';
   text?: string;
   error?: string;
   needConfig?: boolean; // 出错原因是还没配置好（显示「去设置」）
+  source?: 'server';    // text 是服务器转的（不是本机点出来的）
 }
 // 重新转一次时 text 保留上一次的文字：正在转、转失败时界面上仍然显示它
 
@@ -34,6 +38,7 @@ export interface VoiceSource {
 const MAX_AUDIO_BYTES: number = 15 * 1024 * 1024; // 接口一次请求最多 20 MB，留些余量
 const listeners: Set<() => void> = new Set();
 const lookedUp: Set<string> = new Set(); // 已经查过本地缓存的语音，不重复查
+const shown: Map<string, string> = new Map(); // 出现过的语音：地址 → 标识。服务器的字后来才拉到时，靠它找到是哪一条
 let states: Record<string, TranscriptState> = {};
 
 function setState(id: string, state: TranscriptState | undefined): void {
@@ -76,15 +81,44 @@ export function resolveSttConfig(saved: CustomSettings): SttConfig {
   };
 }
 
-/* 语音出现在屏幕上时调用：本地有转好的文字就直接显示 */
-export async function loadCachedTranscript(id: string): Promise<void> {
+/**
+ * 语音出现在屏幕上时调用：本地有转好的文字就直接显示。本机没转过、服务器转过的（按语音地址找），显示服务器的
+ * @param { string } id - 语音的标识
+ * @param { string } [url] - 语音地址
+ */
+export async function loadCachedTranscript(id: string, url?: string): Promise<void> {
   if (lookedUp.has(id)) return;
 
   lookedUp.add(id);
+  url && shown.set(url, id);
 
   const record: TranscriptRecord | undefined = await getTranscript(id);
 
-  if (record && !states[id]) setState(id, { status: 'done', text: record.text });
+  if (record) {
+    states[id] || setState(id, { status: 'done', text: record.text });
+
+    return;
+  }
+
+  const voice: ServerVoiceRecord | undefined = url ? await getServerVoice(url) : undefined;
+
+  if (voice && !states[id]) setState(id, { status: 'done', text: voice.text, source: 'server' });
+}
+
+/**
+ * 刚从服务器拉到一批：其中已经在屏幕上出现过、还没有字（或者显示的就是服务器上一次转的）的，马上显示出来。
+ * 本机转过的、正在转的不动
+ */
+export function applyServerVoices(voices: Array<ServerVoiceRecord>): void {
+  for (const voice of voices) {
+    const id: string | undefined = shown.get(voice.url);
+
+    if (id === undefined) continue;
+
+    const state: TranscriptState | undefined = states[id];
+
+    if (!state || (state.status === 'done' && state.source === 'server')) setState(id, { status: 'done', text: voice.text, source: 'server' });
+  }
 }
 
 async function download(url: string): Promise<ArrayBuffer> {
@@ -145,14 +179,15 @@ export async function requestTranscript(voice: VoiceSource): Promise<void> {
   const config: SttConfig = resolveSttConfig(getSettingOverrides());
 
   if (!config.apiKey.trim() || !config.model.trim() || !config.baseUrl.trim()) {
-    setState(id, { status: 'error', error: '还没有配置语音转文字的接口', needConfig: true, text: states[id]?.text });
+    setState(id, { status: 'error', error: '还没有配置语音转文字的接口', needConfig: true, text: states[id]?.text, source: states[id]?.source });
 
     return;
   }
 
-  const previous: string | undefined = states[id]?.text; // 上一次转好的文字：这次失败了也不丢
+  const previous: string | undefined = states[id]?.text; // 上一次转好的文字（也可能是服务器转的）：这次失败了也不丢
+  const source: 'server' | undefined = states[id]?.source;
 
-  setState(id, { status: 'loading', text: previous });
+  setState(id, { status: 'loading', text: previous, source });
 
   try {
     let audio: AudioRecord | undefined = await getAudio(id);
@@ -181,6 +216,7 @@ export async function requestTranscript(voice: VoiceSource): Promise<void> {
     setState(id, {
       status: 'error',
       text: previous,
+      source,
       error: err instanceof TranscribeError ? err.message : '转文字失败，请稍后再试',
       needConfig: err instanceof TranscribeError && err.code === 'config'
     });
@@ -202,4 +238,5 @@ export function getTranscriptStateForTest(id: string): TranscriptState | undefin
 export function resetTranscribeStoreForTest(): void {
   states = {};
   lookedUp.clear();
+  shown.clear();
 }

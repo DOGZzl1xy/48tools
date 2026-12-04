@@ -1,11 +1,13 @@
 /* eslint-disable require-await */ // 假的接口函数要返回 Promise，但里面没有什么可等的
 /**
  * 语音转文字的状态（transcribeStore）：接口、缓存、设置、房间数据都换成假的，只测状态怎么变：
- * 没配置时提示去设置、转好后存下来、同一条不重复请求、重新转失败时上一次的文字还在、参考内容按语音所在的房间找。
+ * 没配置时提示去设置、转好后存下来、同一条不重复请求、重新转失败时上一次的文字还在、参考内容按语音所在的房间找；
+ * 服务器转好的直接显示，本机转的优先。
  */
 const settings: Record<string, unknown> = {};
 const transcripts: Map<string, { id: string; text: string }> = new Map();
 const audios: Map<string, object> = new Map();
+const serverVoices: Map<string, { url: string; text: string }> = new Map();
 const cacheReads: Array<number> = [];
 let apiCalls: Array<{ hints: Array<string> }> = [];
 let apiResult: () => Promise<string> = async (): Promise<string> => '你好';
@@ -32,7 +34,8 @@ jest.mock('./transcriptCache', (): object => ({
   getAudio: jest.fn(async (id: string): Promise<unknown> => audios.get(id)),
   putAudio: jest.fn(async (record: { id: string }): Promise<void> => {
     audios.set(record.id, record);
-  })
+  }),
+  getServerVoice: jest.fn(async (url: string): Promise<unknown> => serverVoices.get(url))
 }));
 jest.mock('./voiceHints', (): object => ({
   hintWindow: { before: 1_000, after: 1_000 },
@@ -60,7 +63,18 @@ jest.mock('./transcribeApi', (): object => {
   };
 });
 
-import { requestTranscript, loadCachedTranscript, resetTranscribeStoreForTest, getTranscriptStateForTest } from './transcribeStore';
+import {
+  requestTranscript,
+  loadCachedTranscript,
+  applyServerVoices,
+  resetTranscribeStoreForTest,
+  getTranscriptStateForTest
+} from './transcribeStore';
+import type { ServerVoiceRecord } from './serverVoiceCore';
+
+function serverVoice(url: string, text: string): ServerVoiceRecord {
+  return { url, text, kind: 'audio', serverId: 100, member: '测试成员甲', t: 1_000, duration: 5, doneAt: 2_000 };
+}
 
 const stateOf: typeof getTranscriptStateForTest = getTranscriptStateForTest;
 
@@ -70,6 +84,7 @@ describe('transcribeStore', function(): void {
     for (const key of Object.keys(settings)) delete settings[key];
     transcripts.clear();
     audios.clear();
+    serverVoices.clear();
     cacheReads.length = 0;
     apiCalls = [];
     apiResult = async (): Promise<string> => '你好';
@@ -138,5 +153,55 @@ describe('transcribeStore', function(): void {
 
     expect(stateOf('c')).toEqual({ status: 'done', text: '存着的文字' });
     expect(apiCalls).toHaveLength(0);
+  });
+
+  test('a voice the server already transcribed shows that text, found by its address', async function(): Promise<void> {
+    serverVoices.set('https://example.com/a.aac', serverVoice('https://example.com/a.aac', '服务器转的'));
+    await loadCachedTranscript('md5-a', 'https://example.com/a.aac');
+
+    expect(stateOf('md5-a')).toEqual({ status: 'done', text: '服务器转的', source: 'server' });
+    expect(apiCalls).toHaveLength(0);
+  });
+
+  test('a transcript made on this computer wins over the one from the server', async function(): Promise<void> {
+    transcripts.set('md5-a', { id: 'md5-a', text: '本机转的' });
+    serverVoices.set('https://example.com/a.aac', serverVoice('https://example.com/a.aac', '服务器转的'));
+    await loadCachedTranscript('md5-a', 'https://example.com/a.aac');
+
+    expect(stateOf('md5-a')).toEqual({ status: 'done', text: '本机转的' });
+
+    applyServerVoices([serverVoice('https://example.com/a.aac', '服务器又转了一次')]);
+    expect(stateOf('md5-a')).toEqual({ status: 'done', text: '本机转的' });
+  });
+
+  test('text pulled from the server later appears on a voice that is already on screen', async function(): Promise<void> {
+    await loadCachedTranscript('md5-a', 'https://example.com/a.aac');
+    expect(stateOf('md5-a')).toBeUndefined();
+
+    applyServerVoices([serverVoice('https://example.com/a.aac', '后来拉到的'), serverVoice('https://example.com/other.aac', '没出现过的')]);
+    expect(stateOf('md5-a')).toEqual({ status: 'done', text: '后来拉到的', source: 'server' });
+
+    applyServerVoices([serverVoice('https://example.com/a.aac', '服务器重转的')]);
+    expect(stateOf('md5-a')).toEqual({ status: 'done', text: '服务器重转的', source: 'server' });
+  });
+
+  test('redoing a server transcript here replaces it, and the server no longer overrides it', async function(): Promise<void> {
+    settings.sttGeminiKey = 'key';
+    serverVoices.set('https://example.com/a.aac', serverVoice('https://example.com/a.aac', '服务器转的'));
+    await loadCachedTranscript('md5-a', 'https://example.com/a.aac');
+    await requestTranscript({ id: 'md5-a', url: 'https://example.com/a.aac' });
+
+    expect(stateOf('md5-a')).toEqual({ status: 'done', text: '你好' });
+
+    applyServerVoices([serverVoice('https://example.com/a.aac', '服务器重转的')]);
+    expect(stateOf('md5-a')).toEqual({ status: 'done', text: '你好' });
+  });
+
+  test('when redoing a server transcript fails, the server text is still shown as such', async function(): Promise<void> {
+    serverVoices.set('https://example.com/a.aac', serverVoice('https://example.com/a.aac', '服务器转的'));
+    await loadCachedTranscript('md5-a', 'https://example.com/a.aac');
+    await requestTranscript({ id: 'md5-a', url: 'https://example.com/a.aac' }); // 没配置接口
+
+    expect(stateOf('md5-a')).toMatchObject({ status: 'error', needConfig: true, text: '服务器转的', source: 'server' });
   });
 });
