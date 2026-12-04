@@ -234,7 +234,7 @@ function builderConfig() {
     mac: {
       target: [{ target: 'dir', arch: 'arm64' }],
       icon: path.join(staticsDir, 'titleBarIcon.icns'),
-      identity: null // 不找开发者证书签名；打好以后用本机临时签名（signMacApp）
+      identity: null // 不找开发者证书签名；打好以后用本机临时签名（finishMacApp）
     },
     includeSubNodeModules: false,
     npmRebuild: false,
