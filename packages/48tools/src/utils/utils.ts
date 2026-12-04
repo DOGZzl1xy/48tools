@@ -7,6 +7,7 @@ import filenamify from 'filenamify/browser';
 import { BILIBILI_COOKIE_KEY, type BilibiliCookie } from '../functionalComponents/BilibiliLogin/Qrcode';
 import { ACFUN_COOKIE_KEY, type AcFunCookie } from '../functionalComponents/AcFunLogin/Qrcode';
 import { showNow, showTime } from '../custom/time/appTime'; // 按设置里的时区
+import { defaultFfmpeg } from '../custom/common/platform';
 
 /* 获取ffmpeg的地址 */
 export function getFFmpeg(): string {
@@ -16,7 +17,7 @@ export function getFFmpeg(): string {
     return ffmpegPath;
   }
 
-  return 'ffmpeg';
+  return defaultFfmpeg(); // Mac 上装了 ffmpeg-full 时用它（custom/common/platform）
 }
 
 /* 随机字符串 */

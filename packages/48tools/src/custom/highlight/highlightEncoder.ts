@@ -3,7 +3,8 @@ import { runFfmpeg, type RunOptions } from './highlightFfmpeg';
 import { HighlightStopped } from './highlightGemini';
 
 /**
- * 合成成片时画面用什么编码：优先用显卡（NVIDIA 的 h264_nvenc），用不了再用 CPU（libx264）。
+ * 合成成片时画面用什么编码：优先用显卡（Windows 上是 NVIDIA 的 h264_nvenc，Mac 上是 Apple 的 h264_videotoolbox），
+ * 用不了再用 CPU（libx264）。
  * 用户 2026-11-27 要的。以前一直是 CPU：2026-11-23 量过一次（62 秒的公演切片，CPU 29.9 秒、显卡 5.9 秒，画质 SSIM 一样），
  * 当时只问了一句要不要换，没有做，公演一次渲染十几个时很慢。
  *
@@ -18,29 +19,44 @@ import { HighlightStopped } from './highlightGemini';
  *   显卡编码：用时 13.0 秒，占 CPU 63 秒，77 MB
  *   显卡编码 + 显卡解码：用时 12.6 秒，占 CPU 43 秒，77 MB
  *
+ * Mac（Apple 芯片）用 VideoToolbox，画质用 -q:v（1～100，越大越好）。2026-12-04 在 M4 上用三段 1080p 的录像
+ * （其中一段照成片的版式：左边 608 宽的画面、右边是底色）和 libx264 比 SSIM 定的：q 80 ≈ crf 20，q 85 ≈ crf 18。
+ * 同样画质下文件是 CPU 编码的好几倍大（50 秒约 8 MB，CPU 不到 1 MB）；照成片的版式 50 秒：
+ *   CPU 编码：用时 9.8 秒，占 CPU 48 秒
+ *   显卡编码：用时 6.7 秒，占 CPU 6 秒
+ *   显卡编码 + 显卡解码（-hwaccel videotoolbox）：用时 7.2 秒，占 CPU 5 秒。没快，所以 Mac 上不用显卡解码
+ *
  * 环境变量 HIGHLIGHT_ENCODER=cpu / gpu 可以强制指定。单元测试里默认用 CPU（各台机器的结果才一样），
  * 只有 ./highlightEncoder.spec 真的去试显卡。
  * 接入点：./highlightPipeline（renderClip、retitleClip）。别处的压缩（直播录制转码、公演录像接起来时重编）没有动，还是 CPU。
  */
 export type EncoderKind = 'gpu' | 'cpu';
 export type EncodeQuality = 'render' | 'retitle';
+export type GpuBackend = 'nvenc' | 'videotoolbox';
 
-const GPU_QUALITY: Record<EncodeQuality, string> = { render: '23', retitle: '21' };
+/* 这台电脑的显卡编码走哪一种：Mac 上是 VideoToolbox，别的是 NVIDIA */
+export const GPU_BACKEND: GpuBackend = process.platform === 'darwin' ? 'videotoolbox' : 'nvenc';
+export const GPU_ENCODER: string = GPU_BACKEND === 'videotoolbox' ? 'h264_videotoolbox' : 'h264_nvenc';
+
+const NVENC_QUALITY: Record<EncodeQuality, string> = { render: '23', retitle: '21' };
+const VIDEOTOOLBOX_QUALITY: Record<EncodeQuality, string> = { render: '80', retitle: '85' };
 const CPU_QUALITY: Record<EncodeQuality, string> = { render: '20', retitle: '18' };
 const GPU_FAILURES_ALLOWED: number = 2;
 
 export const ENCODER_NAME: Record<EncoderKind, string> = { gpu: '显卡', cpu: 'CPU' };
 
-/* 解码的参数（放在要解码的那个 -i 前面） */
-export function decodeArgs(kind: EncoderKind): Array<string> {
-  return kind === 'gpu' ? ['-hwaccel', 'cuda'] : [];
+/* 解码的参数（放在要解码的那个 -i 前面）：只有 NVIDIA 用显卡解码 */
+export function decodeArgs(kind: EncoderKind, backend: GpuBackend = GPU_BACKEND): Array<string> {
+  return kind === 'gpu' && backend === 'nvenc' ? ['-hwaccel', 'cuda'] : [];
 }
 
 /* 画面编码的参数（放在 -map 后面、声音的参数前面） */
-export function encodeArgs(kind: EncoderKind, quality: EncodeQuality): Array<string> {
-  return kind === 'gpu'
-    ? ['-c:v', 'h264_nvenc', '-preset', 'p5', '-tune', 'hq', '-rc', 'vbr', '-cq', GPU_QUALITY[quality], '-b:v', '0', '-pix_fmt', 'yuv420p']
-    : ['-c:v', 'libx264', '-preset', 'medium', '-pix_fmt', 'yuv420p', '-crf', CPU_QUALITY[quality]];
+export function encodeArgs(kind: EncoderKind, quality: EncodeQuality, backend: GpuBackend = GPU_BACKEND): Array<string> {
+  if (kind === 'cpu') return ['-c:v', 'libx264', '-preset', 'medium', '-pix_fmt', 'yuv420p', '-crf', CPU_QUALITY[quality]];
+
+  return backend === 'videotoolbox'
+    ? ['-c:v', 'h264_videotoolbox', '-q:v', VIDEOTOOLBOX_QUALITY[quality], '-profile:v', 'high', '-pix_fmt', 'yuv420p']
+    : ['-c:v', 'h264_nvenc', '-preset', 'p5', '-tune', 'hq', '-rc', 'vbr', '-cq', NVENC_QUALITY[quality], '-b:v', '0', '-pix_fmt', 'yuv420p'];
 }
 
 const probes: Map<string, Promise<EncoderKind>> = new Map();

@@ -1,6 +1,6 @@
 /**
  * 合成时画面用显卡还是 CPU 编码（highlightEncoder）：
- *   - 参数：显卡是 h264_nvenc 加显卡解码，CPU 是 libx264、不加解码参数
+ *   - 参数：Windows 的显卡是 h264_nvenc 加显卡解码，Mac 的显卡是 h264_videotoolbox、不加解码参数；CPU 是 libx264、不加解码参数
  *   - 单元测试里默认 CPU（别的测试的结果各台机器才一样），环境变量可以强制
  *   - 显卡这一次失败了：立刻用 CPU 重做，切片不失败；连着两次以后都用 CPU
  *   - 本机有能用的显卡编码时，真的用显卡合成一小段，看得出是 h264、长度对
@@ -11,7 +11,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as process from 'node:process';
-import { decodeArgs, encodeArgs, pickEncoder, resetEncoderForTest, runEncode, type CodecArgs, type EncoderKind } from './highlightEncoder';
+import { decodeArgs, encodeArgs, GPU_ENCODER, pickEncoder, resetEncoderForTest, runEncode, type CodecArgs, type EncoderKind } from './highlightEncoder';
 import { mediaDuration } from './highlightFfmpeg';
 
 const FFMPEG: string = 'ffmpeg';
@@ -32,13 +32,24 @@ describe('合成用的编码器', (): void => {
     resetEncoderForTest();
   });
 
-  test('参数：显卡用 h264_nvenc 和显卡解码，CPU 用 libx264、不加解码参数；改标题的画质要求高一点', (): void => {
-    expect(encodeArgs('gpu', 'render').join(' ')).toBe('-c:v h264_nvenc -preset p5 -tune hq -rc vbr -cq 23 -b:v 0 -pix_fmt yuv420p');
-    expect(encodeArgs('gpu', 'retitle').join(' ')).toContain('-cq 21');
+  test('参数：NVIDIA 用 h264_nvenc 和显卡解码，CPU 用 libx264、不加解码参数；改标题的画质要求高一点', (): void => {
+    expect(encodeArgs('gpu', 'render', 'nvenc').join(' ')).toBe('-c:v h264_nvenc -preset p5 -tune hq -rc vbr -cq 23 -b:v 0 -pix_fmt yuv420p');
+    expect(encodeArgs('gpu', 'retitle', 'nvenc').join(' ')).toContain('-cq 21');
     expect(encodeArgs('cpu', 'render').join(' ')).toBe('-c:v libx264 -preset medium -pix_fmt yuv420p -crf 20');
     expect(encodeArgs('cpu', 'retitle').join(' ')).toContain('-crf 18');
-    expect(decodeArgs('gpu')).toEqual(['-hwaccel', 'cuda']);
+    expect(decodeArgs('gpu', 'nvenc')).toEqual(['-hwaccel', 'cuda']);
     expect(decodeArgs('cpu')).toEqual([]);
+  });
+
+  test('参数：Mac 用 h264_videotoolbox（q 80 / 85），不用显卡解码', (): void => {
+    expect(encodeArgs('gpu', 'render', 'videotoolbox').join(' ')).toBe('-c:v h264_videotoolbox -q:v 80 -profile:v high -pix_fmt yuv420p');
+    expect(encodeArgs('gpu', 'retitle', 'videotoolbox').join(' ')).toContain('-q:v 85');
+    expect(decodeArgs('gpu', 'videotoolbox')).toEqual([]);
+  });
+
+  test('这台电脑默认走哪一种显卡编码', (): void => {
+    expect(GPU_ENCODER).toBe(process.platform === 'darwin' ? 'h264_videotoolbox' : 'h264_nvenc');
+    expect(encodeArgs('gpu', 'render')).toContain(GPU_ENCODER);
   });
 
   test('单元测试里默认用 CPU；环境变量可以强制', async (): Promise<void> => {
@@ -66,10 +77,10 @@ describe('合成用的编码器', (): void => {
     const used: Array<EncoderKind> = [];
 
     try {
-      // 显卡那一遍故意多带一个它不认的参数，CPU 那一遍正常
+      // 显卡那一遍故意多带一个它不认的参数（不存在的档次，两种显卡编码器都不认），CPU 那一遍正常
       const kind: EncoderKind = await runEncode(FFMPEG, ({ encode }: CodecArgs): Array<string> => [
         '-y', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30', '-t', '1',
-        ...encode, ...(encode.includes('h264_nvenc') ? ['-preset', '没有这个预设'] : []), 'out.mp4'
+        ...encode, ...(encode.includes(GPU_ENCODER) ? ['-profile:v', '没有这个档次'] : []), 'out.mp4'
       ], 'render', { cwd: dir, onEncoder: (now: EncoderKind): void => void used.push(now) });
 
       expect(kind).toBe('cpu');

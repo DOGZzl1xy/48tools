@@ -12,11 +12,15 @@ import { getPackStatus, onPackStatus, type PackStatus } from '../sync/packSync';
 import { useLoginHealth, type LoginHealth } from './loginHealth';
 import { useTasks, type TaskStatus } from './taskRegistry';
 import { summarize, type StatusRow, type StatusSummary } from './statusSummary';
+import { useSettingOverrides, resolveSetting, type CustomSettings } from '../settings/settingsStore';
+import { capabilityRows } from '../capability/capabilityCore';
+import { useCapabilities, refreshCapabilities, type CapabilityState } from '../capability/capabilityStore';
 
 /**
  * 状态面板：一处看清「现在什么在跑、什么坏了」。
  * 以前这些分散在侧边栏的代理状态、各个页面自己的提示、控制台里，登录失效、服务器连不上时界面上什么都看不出来。
  *   - 上半：口袋48 登录、代理、服务器、个性化设置
+ *   - 中间：本机能力（ffmpeg、显卡编码、本地打轴模型、agy，见 ../capability），可以重新检查
  *   - 下半：每个后台任务上一次什么时候成功、失败的原因（./taskRegistry）
  * 入口是侧边栏底部的状态行（useStatusSummary 给出那一行的颜色和一句话）；由 custom/shell/AppShell 渲染。
  * 怎么算出每一行的在 ./statusSummary。
@@ -67,6 +71,27 @@ function Row(props: { row: StatusRow; onAction: (action: NonNullable<StatusRow['
   );
 }
 
+/* 本机能力：探测结果的几行，和一个「重新检查」 */
+function CapabilitySection(props: { onAction: (action: NonNullable<StatusRow['action']>) => void }): ReactElement {
+  const capability: CapabilityState = useCapabilities();
+  const overrides: CustomSettings = useSettingOverrides();
+  const rows: Array<StatusRow> = capability.features
+    ? capabilityRows(capability.features, resolveSetting(overrides, 'highlightVia') === 'agy' ? 'agy' : 'api')
+    : [{ key: 'capability-none', title: '本机能力', level: capability.error ? 'error' : 'off', text: capability.error ?? '还没有检查' }];
+
+  return (
+    <>
+      <div className="status-section-head">
+        <h3 className="status-section">本机能力</h3>
+        <Button size="small" type="link" loading={ capability.checking } onClick={ (): unknown => refreshCapabilities() }>重新检查</Button>
+      </div>
+      <ul className="status-list">
+        { rows.map((row: StatusRow): ReactElement => <Row key={ row.key } row={ row } onAction={ props.onAction } />) }
+      </ul>
+    </>
+  );
+}
+
 function StatusPanel(): ReactElement {
   const { statusOpen }: ShellState = useShellState();
   const summary: StatusSummary = useStatusSummary();
@@ -83,6 +108,7 @@ function StatusPanel(): ReactElement {
       <ul className="status-list">
         { summary.basics.map((row: StatusRow): ReactElement => <Row key={ row.key } row={ row } onAction={ handleAction } />) }
       </ul>
+      <CapabilitySection onAction={ handleAction } />
       <h3 className="status-section">后台任务</h3>
       <ul className="status-list">
         { summary.tasks.map((row: StatusRow): ReactElement => <Row key={ row.key } row={ row } onAction={ handleAction } />) }

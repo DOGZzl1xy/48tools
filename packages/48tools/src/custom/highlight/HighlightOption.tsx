@@ -12,9 +12,10 @@ import AlignerOption from './AlignerOption';
 import { agyDefaults } from './highlightAgy';
 import { ensureGlossaryFile } from './glossaryFile';
 import { onPackChange, pack } from '../sync/packRegistry';
+import ClipCapabilityNotice from '../capability/ClipCapabilityNotice';
 
 /**
- * 设置页面里的「录播切片」：用哪个 Gemini 模型、走接口还是本机的 agy、专有词汇、「自动」时多少分以上才推荐、切片保存在哪里、本地打轴模型装不装。
+ * 设置页面里的「录播切片」：这台电脑现在能不能切（../capability）、用哪个 Gemini 模型、走接口还是本机的 agy、专有词汇、「自动」时多少分以上才推荐、切片保存在哪里、本地打轴模型装不装。
  * API key 和接口地址用「语音转文字」里 Google Gemini 的那一份，不用另外填。
  * 接入点：custom/settings/SettingsPage.tsx。
  */
@@ -37,6 +38,7 @@ function HighlightOption(props: {}): ReactElement {
 
   return (
     <Fragment>
+      <ClipCapabilityNotice via={ resolveSetting(overrides, 'highlightVia') === 'agy' ? 'agy' : 'api' } />
       <Row label="模型">
         <Input value={ overrides.highlightModel ?? '' }
           placeholder={ highlightDefaults.model }

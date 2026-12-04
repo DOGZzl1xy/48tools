@@ -13,18 +13,23 @@ import { parseRecognizerOutput, parseRecognizerFiles, type TimedToken } from './
  * 「本地打轴」插件里和使用有关的部分：插件装在哪、装没装、怎么调用它识别一段音频。
  * 安装和卸载在 ./alignerPlugin（那边要联网下载，这边不联网，测试里可以直接用）。
  *
- * 插件装在 %LOCALAPPDATA%\48tools-plugins\aligner 里（不在程序文件夹里，重新打包、升级都不用重装）：
- *   runtime\<运行程序的名字>\bin\sherpa-onnx-offline.exe 和它要的 dll
+ * 插件装在 %LOCALAPPDATA%\48tools-plugins\aligner 里（macOS 在 ~/Library/Application Support/48tools-plugins/aligner；不在程序文件夹里，重新打包、升级都不用重装）：
+ *   runtime\<运行程序的名字>\bin\sherpa-onnx-offline.exe 和它要的 dll（macOS：bin/sherpa-onnx-offline 和 lib/libonnxruntime.dylib）
  *   model\<模型的名字>\model.int8.onnx、tokens.txt
  *   installed.json   装完才写，用来判断装没装好
  * 用的时候像 ffmpeg 一样当成外部程序调用：给它一个 16kHz 的 wav，它在标准输出里打印一行 JSON（每个字和它开始的时间）。
  */
-export const ALIGNER_RUNTIME: string = 'sherpa-onnx-v2.0.2-win-x64-shared-MT-Release-no-tts';
+/* 运行程序按系统分：Windows 64 位、macOS Apple 芯片（同一个版本的 sherpa-onnx，命令行参数和输出一样） */
+const IS_MAC_ARM: boolean = process.platform === 'darwin' && process.arch === 'arm64';
+
+export const ALIGNER_RUNTIME: string = IS_MAC_ARM
+  ? 'sherpa-onnx-v2.0.2-osx-arm64-shared-no-tts'
+  : 'sherpa-onnx-v2.0.2-win-x64-shared-MT-Release-no-tts';
 export const ALIGNER_MODEL: string = 'sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09';
 export const ALIGNER_MARKER: string = 'installed.json';
 
 /* 下面这些都是相对于插件文件夹的路径。调用识别程序时当前文件夹设成插件文件夹、参数全用相对路径，用户名里有中文也不会出问题 */
-export const ALIGNER_EXE: string = path.join('runtime', ALIGNER_RUNTIME, 'bin', 'sherpa-onnx-offline.exe');
+export const ALIGNER_EXE: string = path.join('runtime', ALIGNER_RUNTIME, 'bin', IS_MAC_ARM ? 'sherpa-onnx-offline' : 'sherpa-onnx-offline.exe');
 export const ALIGNER_MODEL_FILE: string = path.join('model', ALIGNER_MODEL, 'model.int8.onnx');
 export const ALIGNER_TOKENS_FILE: string = path.join('model', ALIGNER_MODEL, 'tokens.txt');
 const WORK_FOLDER: string = 'work';

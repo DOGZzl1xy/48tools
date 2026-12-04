@@ -163,8 +163,9 @@ export function startRecapRender(showDir: string): string | undefined {
 /* 自动开始：最近几天做完切片、还没有速报的场次，过了次日 8:00、服务器的房间看点也做好了，就开始备料 */
 async function check(): Promise<void> {
   const base: string | undefined = gongyanBaseDir();
+  const unavailable: string | undefined = base ? highlightUnavailable() : '还没有设置保存位置';
 
-  if (!base || highlightUnavailable()) return taskOff('recap', '切片功能还没有准备好（保存的文件夹、Gemini key）');
+  if (!base || unavailable) return taskOff('recap', `切片功能还没有准备好：${ unavailable }`);
 
   const now: number = Date.now();
   let waiting: number = 0;

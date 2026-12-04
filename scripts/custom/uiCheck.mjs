@@ -122,6 +122,19 @@ try {
       .every((count) => count === 1));
   check('设置：主题色放进了 CSS 变量', /^#[0-9a-f]{6}$/i.test(await win.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent-text').trim())));
 
+  // 状态面板：本机能力（启动后 2 秒就开始探测，走到这里早就探完了）。只看探出来了没有，不要求每项都绿（看这台电脑装了什么）
+  await win.locator('.shell-footer button.shell-item').last().click();
+  await sleep(800);
+  check('状态面板：能打开', (await win.locator('.ant-drawer-open .status-headline').count()) === 1);
+
+  const capabilityRows = win.locator('.ant-drawer-open .status-section-head + .status-list .status-row');
+  const capabilityText = (await capabilityRows.allTextContents()).map((text) => text.replace(/\s+/g, ' ').slice(0, 60)).join(' | ');
+
+  check('状态面板：本机能力探测出来了（5 项）', (await capabilityRows.count()) === 5, capabilityText);
+  await win.screenshot({ path: path.join(SHOTS, 'status.png') });
+  await win.keyboard.press('Escape');
+  await sleep(500);
+
   // 自动抓取配置
   await go('#/48/LiveOptions', 'auto-grab');
   check('自动抓取配置：选成员的控件', (await win.locator('.settings .ant-select').count()) === 1);
@@ -228,6 +241,7 @@ try {
   await win.locator('.ant-drawer-open .ant-drawer-close').click();
   await sleep(500);
   check('下载队列：点关闭按钮能关上', (await win.locator('.ant-drawer-open').count()) === 0);
+
 } catch (error) {
   check(`检查中途出错：${ String(error?.message ?? error).slice(0, 300) }`, false);
   await win.screenshot({ path: path.join(SHOTS, 'error.png') }).catch(() => undefined);

@@ -29,6 +29,8 @@ import { downloadReplay, type DownloadProgress } from './highlightDownload';
 import { membersPrompt } from './highlightMembers';
 import { memberTeamOf, teamColorOf } from './highlightTheme';
 import { getMemberDirectory, loadMemberDirectory } from '../room/memberDirectory';
+import { clipBlocked } from '../capability/capabilityCore';
+import { currentFeatures, recheckSoon } from '../capability/capabilityStore';
 import { beijingDate } from '../time/timeZone';
 import { sleep } from '../common/util';
 import type { HighlightCount } from './highlightTypes';
@@ -301,7 +303,10 @@ export function findKeptReplay(liveId: string, radio: boolean): { file: string; 
   return kept && { file: path.join(dir, kept.file), danmuFile: kept.danmuFile && path.join(dir, kept.danmuFile) };
 }
 
-/* 现在能不能做切片（保存位置、Gemini 的设置）；不能时返回原因 */
+/**
+ * 现在能不能做切片（保存位置、Gemini 的设置、本机的 ffmpeg 和 agy）；不能时返回原因。
+ * 本机能力（../capability）还没探测完时不拦；因为缺东西被拦下时后台再探一次，装好以后再点一次就行
+ */
 export function highlightUnavailable(): string | undefined {
   if (!highlightBaseDir()) return '还没有设置保存位置';
 
@@ -313,7 +318,11 @@ export function highlightUnavailable(): string | undefined {
     return '还没有填写 Gemini 的 API key（设置 → 语音转文字）';
   }
 
-  return undefined;
+  const blocked: string | undefined = clipBlocked(currentFeatures(), gemini.via ?? 'api');
+
+  if (blocked) recheckSoon();
+
+  return blocked;
 }
 
 export interface QueuedHighlight {

@@ -19,8 +19,9 @@ Mac 上要准备的：
 
 - Node 25 起不再自带 corepack：`npm install -g corepack && corepack enable`，之后 `yarn install` 用的就是 `package.json` 里写的 yarn 4.5.3
 - Electron 本体第一次要单独下载：`ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ node node_modules/electron/install.js`（打包脚本发现没有时也会下载）
-- ffmpeg：录制、下载用 Homebrew 的 `ffmpeg` 就够（设置里填 `/opt/homebrew/bin/ffmpeg`）。切片、做封面要字幕和文字滤镜，要 `brew install ffmpeg-full`
-  （装在 `/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg`）。anaconda 自带的 ffmpeg 没有 libx264，不要用
+- ffmpeg：`brew install ffmpeg-full`（装在 `/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg`，设置里不选 ffmpeg 时 Mac 上默认就用它）。
+  普通的 `brew install ffmpeg` 录制、下载够用，但没有 libass，切片压不了字幕；anaconda 自带的 ffmpeg 没有 libx264。
+  缺什么在状态面板的「本机能力」里看得到（见 [capability/](../capability/README.md)）
 - `local/`（代理节点、token）每台电脑自己放一份，不提交；Mac 上的 xray 放 `local/xray/xray`（没有 .exe），国内口袋48 接口能直连的话可以不放
 
 跟着系统变的地方：
@@ -32,13 +33,16 @@ Mac 上要准备的：
 - 程序自己的数据：Windows 在 `%APPDATA%`，Mac 在 `~/Library/Application Support`（`common/platform.ts`）；有 `local/` 时照旧放 `local/`
 - API key 加密：Windows 用 DPAPI，Mac 用钥匙串（Electron 的 safeStorage 自己会选）
 - 成片字体：没装思源黑体时 Windows 用微软雅黑，Mac 用苹方
+- 切片的显卡编码：Windows 是 NVIDIA 的 h264_nvenc，Mac 是 Apple 的 h264_videotoolbox（`highlight/highlightEncoder.ts`）
+- 本地打轴模型：Windows 下 sherpa-onnx 的 Windows 版，Mac（Apple 芯片）下 macOS arm64 版，装在 `~/Library/Application Support/48tools-plugins/aligner`（`highlight/alignerPlugin.ts`）
+- PATH：从「访达」打开的程序 PATH 里没有 Homebrew 和 `~/.local/bin`（找不到 ffmpeg、agy），主进程一开始补上（`packages/main/src/custom/macPath.mts`）
+- 程序图标：Mac 上是原画收进圆角方块（2026-11-23 定的方案 A，`statics/titleBarIconMac.icns`，由 `scripts/custom/macIcon.py` 生成）；Windows 照旧
 - 安装依赖：`node-nim` 不再跑它的安装脚本（`package.json` 的 `dependenciesMeta`）。它要从网易云信的发布列表下载 SDK，
   列表里已经没有 IM 的 SDK 了，任何系统上都装不上，以前每次 `yarn install` 都报这一个错；程序打包时本来也不带它
 
-Mac 上目前没有的（以后要用再做）：
+切片：2026-11-23 原定 Mac 上先不切（回国时远程操控家里的 Windows）；2026-12-04 用户改成 Mac 上也要能切，并要显卡编码。
+在这台 M4 上全部测试（包括真的用 ffmpeg 合成成片的那几个）都过了；本地打轴模型在 Mac 上装好了，真的识别一段还没在 Mac 上跑过。
+要靠本机装的东西的功能（ffmpeg 的字幕滤镜、显卡编码、agy、打轴模型）先探测再开，缺了不开始，并说清楚缺什么（[capability/](../capability/README.md)）。
 
-- 本地打轴模型：下载的是 Windows 版的 sherpa-onnx，Mac 上设置页只显示「目前只有 Windows 版」，切片时由 Gemini 给字幕时间
-- 切片整体先不在 Mac 上用（2026-11-23 定的：回国时远程操控家里的 Windows 切片；Mac 本地切片等以后买 Mac mini 再说）
-
-- 代码：`common/platform.ts`、`packages/main/src/custom/appMenu.mts`、`packages/main/src/custom/windowTuning.mts`、`packages/main/src/custom/backgroundTray.mts`、`scripts/custom/pack.mjs`
+- 代码：`common/platform.ts`、`packages/main/src/custom/appMenu.mts`、`packages/main/src/custom/windowTuning.mts`、`packages/main/src/custom/backgroundTray.mts`、`packages/main/src/custom/macPath.mts`、`scripts/custom/pack.mjs`、`scripts/custom/macIcon.py`
 - 接入点：见各项后面括号里的文件

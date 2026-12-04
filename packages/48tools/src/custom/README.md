@@ -36,6 +36,7 @@
 | --- | --- | --- | --- |
 | `shell/` | 应用外壳：侧边栏、标题栏、Ctrl+K 搜索、后台任务的统一启动 | 窗口最上面的按钮；应用外壳；自绘标题栏；顶层页面的「返回」换成页面标题；Ctrl+K 还能搜到设置、下载队列、自动抓取配置 | [shell/README](shell/README.md) |
 | `status/` | 状态面板：后台任务登记表、口袋48 登录有没有效、登录失效提示 | 后台任务登记表；口袋48 登录有没有效；登录失效提示；状态面板 | [status/README](status/README.md) |
+| `capability/` | 本机能力：探测这台电脑上的 ffmpeg、显卡编码、打轴模型、agy，按功能开关（Feature Flag） | 本机能力探测 | [capability/README](capability/README.md) |
 | `server/` | 连自己那台服务器：地址、密钥、证书指纹、连接状态 | 怎么连；每台设备一把密钥，各有各的权限 | [server/README](server/README.md) |
 | `sync/` | 多端同步：内容包的校验和安装、成员名单从服务器取 | 个性化设置的多端同步 | [sync/README](sync/README.md) |
 | `room/` | 房间消息：聊天记录、未读数、成员名单、在线状态和直播间进出的显示 | 口袋房间消息改成聊天界面；房间的「全部消息」；房间的地址以口袋的聊天频道表为准；关注成员的新消息提示；房间页面拆成几块；房间消息只画一段……共 11 项 | [room/README](room/README.md) |
@@ -57,7 +58,7 @@
 | `pocket48Headers/` | 模拟的口袋48 客户端版本和请求头 | 请求头模拟 iOS 口袋48 7.1.48 | [pocket48Headers/README](pocket48Headers/README.md) |
 | `common/` | 几个模块共用的小工具（IndexedDB、等待、读写 JSON、回收站、按系统区分） | 几个模块共用的小工具；按系统区分的几件小事 | [common/README](common/README.md) |
 | `buildInfo/` | 窗口标题上的版本和提交号 | 窗口标题加「-custom」；打包这台电脑能用的版本（Windows 64 位 / macOS Apple 芯片） | [buildInfo/README](buildInfo/README.md) |
-| `packages/main/src/custom/` | 主进程：托盘、单实例、窗口、代理守护、系统加密 | 启动应用时自动拉起 local/xray 代理并守护；只允许运行一个 48tools；主窗口：默认宽 1280、画好再显示（不闪白屏）、最小化时定时器不…；主窗口、播放器窗口禁止跳到外部网页 / 打开新窗口；开发模式 F5 / Ctrl+R 刷新、F12 开发者工具；macOS 顶部菜单 | [main/README](../../../main/src/custom/README.md) |
+| `packages/main/src/custom/` | 主进程：托盘、单实例、窗口、代理守护、系统加密 | 启动应用时自动拉起 local/xray 代理并守护；只允许运行一个 48tools；主窗口：默认宽 1280、画好再显示（不闪白屏）、最小化时定时器不…；主窗口、播放器窗口禁止跳到外部网页 / 打开新窗口；开发模式 F5 / Ctrl+R 刷新、F12 开发者工具；macOS 顶部菜单；macOS 从「访达」打开时补 PATH | [main/README](../../../main/src/custom/README.md) |
 | `compat/` | 跟着 Electron、依赖升级要做的兼容；Windows 和 macOS 一套代码 | Electron 从 35 升到 45；macOS 适配 | [compat/README](compat/README.md) |
 | `player/` | 回放窗口：弹幕跟着播放进度出现 | 回放窗口的弹幕跟着播放进度出现 | [player/README](player/README.md) |
 | `security/` | 安全：只用浏览器打开 http(s) 链接 | 只用浏览器打开 http(s) 链接 | [security/README](security/README.md) |
@@ -77,6 +78,8 @@
 
 - 加新的后台任务（定时检查、定时拉取）：在 `shell/startup.ts` 的 `TASKS` 里登记一行并在那里启动，每一轮跑完调 `status/taskRegistry` 的 `taskOk` / `taskFailed`；
   不要在组件里自己开定时器，否则它停了、失败了没人知道。
+- 加要靠本机装的东西的功能（某个 ffmpeg 滤镜、编码器、命令行工具）：在 `capability/` 里探测、算成一个功能开关，开始之前看开关，
+  缺了就不开始并说清楚缺什么；不要等跑到一半让 ffmpeg 报错。按系统分开的地方从 `common/platform.ts` 取，不要各处自己判断 `process.platform`。
 - 加新的服务器接口：接口函数放在用它的模块里，请求一律走 `server/serverClient` 的 `requestServerJson`；地址、密钥、指纹不写进代码。
 - 每加一项功能：在它所在模块的 README 里加一节，并在上面「模块一览」那一行补上名字。总表不写细节。
 - 界面代码（`packages/48tools`）的生产构建会用 `babel-plugin-delay-require` 把 node 模块（`fs`、`path`、`process` 等）改成用到时才加载，

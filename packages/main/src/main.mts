@@ -7,8 +7,10 @@ import { startPocket48Proxy, stopPocket48Proxy } from './custom/pocket48ProxyLau
 import { ensureSingleInstance } from './custom/singleInstance.mjs';
 import { registerSecretStore } from './custom/secretStore.mjs';
 import { registerTrash } from './custom/trashFile.mjs';
+import { fixMacPath } from './custom/macPath.mjs';
 
 env.ELECTRON_DISABLE_SECURITY_WARNINGS = '1'; // 关闭警告
+fixMacPath(); // macOS 从「访达」打开时 PATH 里没有 Homebrew 和 ~/.local/bin（custom/macPath）
 
 // https://github.com/microsoft/vscode/issues/116715#issuecomment-917783861
 app.commandLine.appendSwitch('enable-features', 'SharedArrayBuffer');

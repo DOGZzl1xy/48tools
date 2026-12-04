@@ -26,6 +26,7 @@ import TimeZoneOption from '../time/TimeZoneOption';
 import PackStatusRow from '../sync/PackStatusRow';
 import { safeOpenExternal } from '../security/safeOpenExternal';
 import { resolveLocalDir } from '../download/defaultSaveDir';
+import { isMac } from '../common/platform';
 import {
   useSettingOverrides,
   resolveSetting,
@@ -137,7 +138,7 @@ function SettingsPage(props: {}): ReactElement {
       <section id="settings-save">
         <h2>保存位置</h2>
         <Row label="默认保存文件夹" hint="下载视频、音频时，保存对话框默认打开这里。">
-          <DirField settingKey="downloadDir" placeholder="没有设置（由 Windows 决定）" />
+          <DirField settingKey="downloadDir" placeholder={ `没有设置（由 ${ isMac ? 'macOS' : 'Windows' } 决定）` } />
         </Row>
         <Row label="直播自动录制文件夹" hint="自动抓取的录像保存在这里，优先于「自动抓取配置」里填的目录。不设置时用上面的默认保存文件夹。">
           <DirField settingKey="liveRecordDir" placeholder="没有设置（用默认保存文件夹）" />

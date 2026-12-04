@@ -46,3 +46,12 @@ macOS 的 ⌘C / ⌘V / ⌘X / ⌘A / ⌘Z 挂在「编辑」菜单上，整个�
 
 - 代码：`packages/main/src/custom/appMenu.mts`
 - 接入点：`packages/main/src/ProcessWindow.mts`（原来的 `Menu.setApplicationMenu(null)` 换成 `setupAppMenu()`）
+
+## macOS 从「访达」打开时补 PATH
+
+macOS 上从「访达」、程序坞、启动台打开的程序，PATH 只有 `/usr/bin:/bin:/usr/sbin:/sbin`，找不到 Homebrew 装的 ffmpeg 和 `~/.local/bin` 里的 agy（从终端启动时没这个问题，所以开发时看不出来）。
+主进程最开始把 `/opt/homebrew/bin`、`/opt/homebrew/sbin`、`/usr/local/bin`、`~/.local/bin` 里存在、PATH 里又没有的补到后面；之后启动的界面进程和它运行的命令都用补好的 PATH。
+不去读登录 shell 的 PATH：要多跑一次 shell，还会带上 Anaconda 之类排在前面的旧 ffmpeg。Windows、Linux 不动
+
+- 代码：`packages/main/src/custom/macPath.mts`
+- 接入点：`packages/main/src/main.mts` 最开始（`fixMacPath()`）

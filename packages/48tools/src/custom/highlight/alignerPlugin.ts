@@ -19,7 +19,9 @@ import { isWindows } from '../common/platform';
  * 不装也能用（字幕时间由 Gemini 给、再用停顿和音节对一遍，见 ./highlightAlign）；装了以后时间更准、每次结果都一样。
  *
  * 装的是什么（都从 github.com/k2-fsa/sherpa-onnx 的发布页下载，下载后核对 SHA-256）：
- *   - 运行程序：sherpa-onnx 的 Windows 命令行工具，只留 sherpa-onnx-offline.exe 和它要的 dll（约 21MB）
+ *   - 运行程序：sherpa-onnx 的命令行工具，只留识别程序和它要的库。
+ *     Windows 是 sherpa-onnx-offline.exe 和 dll（约 21MB）；macOS（Apple 芯片）是 bin/sherpa-onnx-offline 和 lib/libonnxruntime.dylib（约 30MB），
+ *     程序按 @loader_path/../lib 找库，所以 lib 文件夹要留着。2026-12-04 加的 macOS 版，Intel 的 Mac 不提供
  *   - 模型：SenseVoice 小模型的 int8 版（中文 / 粤语 / 英语 / 日语 / 韩语，约 230MB）
  * 卸载就是删掉插件的文件夹。
  *
@@ -35,14 +37,20 @@ interface AlignerPart {
 }
 
 const RELEASES: string = 'https://github.com/k2-fsa/sherpa-onnx/releases/download';
+const IS_MAC: boolean = process.platform === 'darwin';
+
+/* 运行程序的压缩包：核对用的 SHA-256 和大小按系统分（GitHub 发布页上写的） */
+const RUNTIME_FILE: { sha256: string; size: number } = IS_MAC
+  ? { sha256: '1a803809572335ef545978b62b0271ad119969fef6f9153a94c174c3adc95608', size: 20_197_239 }
+  : { sha256: '6a71d5ef016e544026d6505486d9fa42177ad989238adc6e4bd2eebfb6947416', size: 26_896_305 };
+
 const PARTS: Array<AlignerPart> = [
   {
     folder: 'runtime',
     label: '运行程序',
     name: ALIGNER_RUNTIME,
     url: `${ RELEASES }/v2.0.2/${ ALIGNER_RUNTIME }.tar.bz2`,
-    sha256: '6a71d5ef016e544026d6505486d9fa42177ad989238adc6e4bd2eebfb6947416',
-    size: 26_896_305
+    ...RUNTIME_FILE
   },
   {
     folder: 'model',
@@ -55,12 +63,16 @@ const PARTS: Array<AlignerPart> = [
 ];
 const TOTAL_BYTES: number = PARTS.reduce((sum: number, part: AlignerPart): number => sum + part.size, 0);
 const MARKER_VERSION: number = 1;
-const KEEP_IN_BIN: Array<string> = ['sherpa-onnx-offline.exe', 'onnxruntime.dll', 'onnxruntime_providers_shared.dll'];
+/* 解压后只留这些（其余几十个工具和开发用的库删掉）：Windows 的 dll 和程序在 bin 里；macOS 的库在 lib 里 */
+const KEEP_IN_BIN: Array<string> = IS_MAC
+  ? ['sherpa-onnx-offline']
+  : ['sherpa-onnx-offline.exe', 'onnxruntime.dll', 'onnxruntime_providers_shared.dll'];
+const KEEP_IN_LIB: Array<string> = IS_MAC ? ['libonnxruntime.dylib'] : [];
 
 export const ALIGNER_DOWNLOAD_MB: number = Math.round(TOTAL_BYTES / 1_048_576);
 
-/* 下载的运行程序是 Windows 版（exe + dll），解压用的也是 Windows 自带的 tar.exe；其他系统上先不提供安装 */
-export const ALIGNER_SUPPORTED: boolean = isWindows;
+/* 有运行程序的：Windows、macOS（Apple 芯片） */
+export const ALIGNER_SUPPORTED: boolean = isWindows || (IS_MAC && process.arch === 'arm64');
 
 /* ---------- 安装的状态（设置页显示用） ---------- */
 export interface AlignerState {
@@ -153,8 +165,10 @@ async function download(part: AlignerPart, file: string, signal: AbortSignal, on
   }
 }
 
-/* Windows 自带的 tar（能解 .tar.bz2） */
+/* 系统自带的 tar（能解 .tar.bz2）：Windows 的 tar.exe、macOS 的 /usr/bin/tar */
 function tarExe(): string {
+  if (IS_MAC) return '/usr/bin/tar';
+
   return path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
 }
 
@@ -165,7 +179,7 @@ export async function installAligner(): Promise<void> {
   if (state.busy) return;
 
   if (!ALIGNER_SUPPORTED) {
-    setState({ error: '本地打轴模型目前只有 Windows 版，这台电脑上切片时由 Gemini 给时间。' });
+    setState({ error: '本地打轴模型只有 Windows 和 Apple 芯片的 Mac 版，这台电脑上切片时由 Gemini 给时间。' });
 
     return;
   }
@@ -215,7 +229,14 @@ export async function installAligner(): Promise<void> {
       if (!KEEP_IN_BIN.includes(name)) await fsP.rm(path.join(runtimeDir, 'bin', name), { recursive: true, force: true });
     }
 
-    await fsP.rm(path.join(runtimeDir, 'lib'), { recursive: true, force: true });
+    if (KEEP_IN_LIB.length === 0) {
+      await fsP.rm(path.join(runtimeDir, 'lib'), { recursive: true, force: true });
+    } else {
+      for (const name of await fsP.readdir(path.join(runtimeDir, 'lib'))) {
+        if (!KEEP_IN_LIB.includes(name)) await fsP.rm(path.join(runtimeDir, 'lib', name), { recursive: true, force: true });
+      }
+    }
+
     await fsP.rm(path.join(runtimeDir, 'include'), { recursive: true, force: true });
     await fsP.rm(path.join(dir, 'model', ALIGNER_MODEL, 'test_wavs'), { recursive: true, force: true });
     await fsP.rm(downloadDir, { recursive: true, force: true });

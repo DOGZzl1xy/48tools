@@ -15,6 +15,7 @@ import { startGongyanWatcher } from '../bilibili/gongyanWatcher';
 import { autoStartAutoGrab } from '../live/autoGrabRunner';
 import { resumeReplayGrabs } from '../live/replayGrab';
 import { purgeOldAudio } from '../transcribe/transcriptCache';
+import { refreshCapabilities } from '../capability/capabilityStore';
 
 /**
  * 程序启动后在后台一直跑的事，全在这里启动、全在这里登记（以前散在 AppShell 的十来个 useEffect 里）。
@@ -36,6 +37,7 @@ const TASKS: Array<TaskInfo> = [
   { key: 'pack', title: '个性化设置同步', every: '每 10 分钟', everyMs: 10 * 60_000, group: 'server' }
 ];
 
+const CAPABILITY_DELAY: number = 2_000;   // 本机能力：在自动抓取开始之前探好（切片开始前要看）
 const STARTUP_DELAY: number = 6_000;      // 启动后等几秒再开始自动抓取（等登录状态、代理、数据库准备好）
 const AUDIO_PURGE_DELAY: number = 30_000;
 let started: boolean = false;             // 只启动一次（开发模式下组件会挂载两次）
@@ -68,6 +70,7 @@ export function startBackgroundWork(messageApi: MessageInstance): void {
   startRecapWatcher();         // 公演日速报（custom/recap）：公演切片做完、过了次日 8:00 自动备料
 
   // 等几秒再开始的
+  window.setTimeout(refreshCapabilities, CAPABILITY_DELAY); // 本机有什么：ffmpeg 的滤镜、显卡编码、agy（custom/capability）
   window.setTimeout((): unknown => autoStartAutoGrab(messageApi), STARTUP_DELAY); // 自动抓取（设置里可以关）
   window.setTimeout(resumeReplayGrabs, STARTUP_DELAY);    // 自动抓取：上次没做完的（等录播、下载、切片）接着做
   window.setTimeout(startGongyanWatcher, STARTUP_DELAY);  // B 站公演自动录制并切片（custom/bilibili）

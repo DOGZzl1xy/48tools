@@ -39,10 +39,11 @@
 侧边栏底部的状态行是所有状态的总结：一个点（绿 / 黄 / 红）加一句话，点开是状态面板。
 
 - 上半：口袋48 登录、口袋48 代理、服务器（连不上 / 密钥不对 / 这把密钥用不了哪几项，分开说）、个性化设置（版本、有没有过期）。
+- 中间：本机能力（ffmpeg、切片合成、显卡编码、本地打轴模型、agy，见 [capability/](../capability/README.md)），旁边有「重新检查」。不算进侧边栏那个点的颜色。
 - 下半：每个后台任务上一次什么时候成功、连着失败了几次、失败的原因。
 - 程度怎么定：偶尔一次没成只是黄色，连着三次才算红色；超过 4 个周期没跑会提醒（定时器可能停了）；
   登录失效时，靠登录的任务也标红（它们自己看不出来）；没配置、设置里关了的是灰色，不算问题。
 - 怎么算出每一行的是纯函数（`statusSummary.ts`），有测试；面板只负责把各个 store 的数据读出来传进去。
 
-- 代码：`status/StatusPanel.tsx`、`status/statusSummary.ts`、`status/status.global.sass`；测试 `status/status.spec.ts`
+- 代码：`status/StatusPanel.tsx`（`CapabilitySection`）、`status/statusSummary.ts`、`status/status.global.sass`；测试 `status/status.spec.ts`
 - 接入点：`shell/AppShell.tsx`（状态行、渲染面板）、`shell/shellStore.ts`（`statusOpen`）
