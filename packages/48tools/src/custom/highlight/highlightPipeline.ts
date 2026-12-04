@@ -11,13 +11,13 @@ import {
   parseLrc, planWindows, mergeHighlights, targetCount, safeFileName, clock, AGY_WINDOW_LENGTH, AGY_WINDOW_OVERLAP, AUTO_SCORE,
   clipWindow, clipLengthProblem, clipLengthNote, CLIP_MIN_SECONDS, CLIP_MAX_SECONDS, RETRY_EXTRA_CONTEXT, type ClipWindow
 } from './highlightTime';
-import { tidyLines, joinNearby, buildSegments, JOIN_GAP, OLD_GAP } from './highlightCut';
+import { tidyLines, placeSung, joinNearby, buildSegments, JOIN_GAP, OLD_GAP } from './highlightCut';
 import { alignLines, envelopeOf, syllablePeaks } from './highlightAlign';
 import { timeLinesByTokens, type TimedToken, type TokenTiming } from './highlightTokens';
 import { fixHighlightTimes } from './highlightQuotes';
 import { parseGlossary, glossaryPrompt, applyGlossary, type Glossary } from './highlightGlossary';
 import {
-  placeDanmu, buildVideoAss, renderFilter, buildTitleAss, titleStrip, retitleFilter, retitlePatchFilter, AUDIO_GAP_FILTER,
+  placeDanmu, buildVideoAss, renderFilter, buildTitleAss, titleStrip, retitleFilter, retitlePatchFilter, AUDIO_GAP_FILTER, DANMU_LEAD,
   type FontSet, type Strip
 } from './highlightAss';
 import type {
@@ -30,7 +30,7 @@ import { buildStageVideoAss, stageRenderFilter, buildStageTitleAss, stageTitleSt
 import { pack } from '../sync/packRegistry';
 import { runEncode, ENCODER_NAME, type CodecArgs, type EncoderKind } from './highlightEncoder';
 import { locateMistake, locateSong, lowBandLevels, type StageTiming } from './highlightStageTiming';
-import { draftPoints, draftPostTitles, draftSegments, isOwnTitle, newDraft, shownTitle, videoTag } from './highlightDraft';
+import { draftPoints, draftPostTitles, draftSegments, isOwnTitle, newDraft, shownLines, shownTitle, videoTag } from './highlightDraft';
 import { coverDir, frameFile, makeCovers, makeFrames, thumbFile } from './highlightCover';
 import { sharpTimes } from './highlightSharp';
 import { collectRadioPhotos, radioChoice, type MemberPhoto, type RadioPhotos } from './radioPhotos';
@@ -358,7 +358,9 @@ async function scriptAndCut(
   // 模型标的时间不稳（偶尔整段早一两秒），用声音里的停顿和音节把每句话对回去，再定剪辑点
   const silences: Array<Silence> = await detectSilences(job.ffmpeg, audio, signal);
   const peaks: Array<number> = syllablePeaks(envelopeOf(await readPcm(job.ffmpeg, audio, signal), PCM_RATE));
-  let lines: Array<CaptionLine> = alignLines(tidyLines(script.lines, window.length), silences, peaks, window.length);
+  // 唱歌的那几行不拿去对（没有逐字的歌词，对不了），说的话对好以后再把它们放回中间（见 ./highlightCut 的 placeSung）
+  const tidy: Array<CaptionLine> = tidyLines(script.lines, window.length);
+  let lines: Array<CaptionLine> = alignLines(tidy.filter((line: CaptionLine): boolean => !line.sung), silences, peaks, window.length);
   let timing: string = 'Gemini 标的时间，用声音里的停顿和音节对过';
 
   // 装了本地打轴模型：用它认出来的每个字的时间。认不出来、对上的字太少、出错时保持上面的时间
@@ -382,6 +384,8 @@ async function scriptAndCut(
       timing += '（本地打轴出错，没有用）';
     }
   }
+
+  lines = placeSung(tidy, lines, window.length);
 
   // 留下的两句离得近就连在一起，不在中间剪一刀（用户 2026-11-29 定的）
   const joined: Array<CaptionLine> = joinNearby(lines);
@@ -529,7 +533,7 @@ async function writeClip(
 
   await makeFrames({
     ffmpeg: job.ffmpeg, source, still: context.still, cwd: clipDir, outDir: covers, job, draft,
-    danmu: placeDanmu(danmu, draft.start, cut.segments, cut.total), fonts, signal
+    danmu: placeDanmu(danmu, draft.start, cut.segments, cut.total, job.stage ? 0 : DANMU_LEAD), fonts, signal
   });
 
   if (draft.frames.length > 1) {
@@ -615,7 +619,7 @@ async function renderClip(
   const clipDir: string = path.join(job.workDir, `clip-${ draft.key }`);
   const { segments, total }: ReturnType<typeof draftSegments> = draftSegments(draft);
   const shared: { title: string; lines: Array<CaptionLine>; segments: Array<Segment>; total: number; danmu: ReturnType<typeof placeDanmu>; fonts: FontSet } = {
-    title: shownTitle(job, draft), lines: draft.lines, segments, total, danmu: placeDanmu(danmu, draft.start, segments, total), fonts
+    title: shownTitle(job, draft), lines: shownLines(draft.lines), segments, total, danmu: placeDanmu(danmu, draft.start, segments, total, job.stage ? 0 : DANMU_LEAD), fonts
   };
 
   await fsP.mkdir(clipDir, { recursive: true });

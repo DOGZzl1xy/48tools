@@ -4,7 +4,7 @@ import { promises as fsP } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as process from 'node:process';
-import { runFfmpeg } from './highlightFfmpeg';
+import { runFfmpeg, detectSilences } from './highlightFfmpeg';
 import { HighlightStopped } from './highlightGemini';
 import { parseRecognizerOutput, parseRecognizerFiles, type TimedToken } from './highlightTokens';
 
@@ -92,10 +92,67 @@ export function runTool(command: string, args: Array<string>, cwd: string, signa
 
 let counter: number = 0;
 const CHUNK_SECONDS: number = 30;  // 长音频切成这么长的小段分别识别（模型是按 30 秒以内的话训练的，太长会漏）
-const LONG_SECONDS: number = 300;  // 超过这么长才切；几分钟的片段整段识别更准（不会把一个字切成两半）
+const LONG_SECONDS: number = 300;  // 超过这么长的按固定的 30 秒切；几分钟的片段在停顿的地方切（见 pieceCuts）
 const WAV_HEADER: number = 44;
 const WAV_BYTES_PER_SECOND: number = 16_000 * 2;
 const FILES_PER_RUN: number = 80;
+const PIECE_SECONDS: number = 20;  // 几分钟的片段切成的小段最长这么长
+const PIECE_MIN_SECONDS: number = 8; // 最短这么长（最后一段可以更短）
+
+/**
+ * 几分钟的片段在哪几个地方切开再识别：每一小段不超过 max 秒，尽量切在停顿的正中间（不会把一个字切成两半），
+ * 这一段里一直没有停顿（唱歌、背景音乐）就到 max 秒硬切。不用切时返回空的。
+ * 以前几分钟的片段是整段识别的。说话为主的片段没有问题，但中间有唱歌时模型会把后面的话漏掉一大半：
+ * 2026-12-02 一位成员边唱《北京欢迎你》边说话的两分钟，整段识别时「这个歌不能这么唱，这个歌应该唱得那个，
+ * 唱得正能量一点，不能用这种太慵懒的调唱」只听出「歌不这歌唱」「一点」「的」七个字，切开以后每一句都听出来了
+ * @param { Array<{ start: number; end: number }> } silences - 这段音频里的停顿
+ * @param { number } length - 这段音频的长度（秒）
+ */
+export function pieceCuts(
+  silences: Array<{ start: number; end: number }>, length: number, max: number = PIECE_SECONDS, min: number = PIECE_MIN_SECONDS
+): Array<number> {
+  const middles: Array<number> = silences.map((silence: { start: number; end: number }): number => (silence.start + silence.end) / 2);
+  const cuts: Array<number> = [];
+  let at: number = 0;
+
+  while (length - at > max) {
+    const from: number = at;
+    // 这一小段里最靠后的那个停顿
+    const pause: number | undefined = middles.findLast((time: number): boolean => time >= from + min && time <= from + max);
+
+    at = pause ?? from + max;
+    cuts.push(at);
+  }
+
+  return cuts;
+}
+
+/* wav 文件里的采样从第几个字节开始（ffmpeg 写的 wav 在采样前面可能还有一块说明，不一定正好是 44 个字节） */
+function wavDataOffset(wav: Buffer): number {
+  const at: number = wav.indexOf('data', 12, 'latin1');
+
+  return at === -1 ? WAV_HEADER : at + 8;
+}
+
+/* 16kHz 单声道 16 位采样前面的 wav 文件头 */
+function wavHeader(bytes: number): Buffer {
+  const header: Buffer = Buffer.alloc(WAV_HEADER);
+
+  header.write('RIFF', 0, 'latin1');
+  header.writeUInt32LE(36 + bytes, 4);
+  header.write('WAVEfmt ', 8, 'latin1');
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);  // PCM
+  header.writeUInt16LE(1, 22);  // 单声道
+  header.writeUInt32LE(16_000, 24);
+  header.writeUInt32LE(WAV_BYTES_PER_SECOND, 28);
+  header.writeUInt16LE(2, 32);
+  header.writeUInt16LE(16, 34);
+  header.write('data', 36, 'latin1');
+  header.writeUInt32LE(bytes, 40);
+
+  return header;
+}
 
 function recognizerArgs(files: Array<string>): Array<string> {
   return [
@@ -125,9 +182,38 @@ export async function recognizeAudio(ffmpeg: string, audioFile: string, signal?:
   try {
     await runFfmpeg(ffmpeg, ['-y', '-v', 'error', '-i', audioFile, '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', path.join(dir, wav)], { signal });
 
-    // 几分钟以内的整段识别
+    // 几分钟以内的片段：在停顿的地方切成小段分别识别（见 pieceCuts），再把每段的时间加上它在整段里的位置；短到不用切的整段识别
     if ((await fsP.stat(path.join(dir, wav))).size <= WAV_HEADER + (LONG_SECONDS * WAV_BYTES_PER_SECOND)) {
-      return parseRecognizerOutput(await runTool(path.join(dir, ALIGNER_EXE), recognizerArgs([wav]), dir, signal));
+      const data: Buffer = await fsP.readFile(path.join(dir, wav));
+      const samples: Buffer = data.subarray(wavDataOffset(data));
+      const cuts: Array<number> = pieceCuts(await detectSilences(ffmpeg, path.join(dir, wav), signal), samples.length / WAV_BYTES_PER_SECOND);
+
+      if (cuts.length === 0) return parseRecognizerOutput(await runTool(path.join(dir, ALIGNER_EXE), recognizerArgs([wav]), dir, signal));
+
+      const pieceDir: string = wav.replace(/\.wav$/, '');
+      // 每一小段从第几个字节开始（落在采样的边界上）
+      const starts: Array<number> = [0, ...cuts.map((time: number): number => Math.round(time * 16_000) * 2)];
+
+      await fsP.mkdir(path.join(dir, pieceDir), { recursive: true });
+
+      try {
+        const names: Array<string> = starts.map((start: number, order: number): string => path.join(pieceDir, `${ String(order).padStart(5, '0') }.wav`));
+
+        await Promise.all(starts.map((start: number, order: number): Promise<void> => {
+          const piece: Buffer = samples.subarray(start, starts[order + 1] ?? samples.length);
+
+          return fsP.writeFile(path.join(dir, names[order]), Buffer.concat([wavHeader(piece.length), piece]));
+        }));
+
+        const results: Array<Array<TimedToken>> = parseRecognizerFiles(await runTool(path.join(dir, ALIGNER_EXE), recognizerArgs(names), dir, signal));
+
+        if (results.length !== names.length) throw new Error(`本地识别的结果数量不对（给了 ${ names.length } 段，回来 ${ results.length } 段）`);
+
+        return results.flatMap((tokens: Array<TimedToken>, order: number): Array<TimedToken> => (
+          tokens.map((token: TimedToken): TimedToken => ({ text: token.text, time: (starts[order] / WAV_BYTES_PER_SECOND) + token.time }))));
+      } finally {
+        await fsP.rm(path.join(dir, pieceDir), { recursive: true, force: true });
+      }
     }
 
     // 长音频（找爆点时的半小时一段）：切成 30 秒的小段，一次交给识别程序几十个文件，再把每段的时间加上它在整段里的位置

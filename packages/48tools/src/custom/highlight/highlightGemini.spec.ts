@@ -183,6 +183,24 @@ describe('片段的字幕、标题、简介', (): void => {
     expect(findRequest(meta, { start: 0, length: 600 }, 'QUJD', []).parts[0].text).toContain(pronoun());
   });
 
+  test('唱歌的一段可以写成一行（sung）：要的格式里有这一项，读的时候记下来；别的行没有这一项', (): void => {
+    const schema: any = scriptRequest({ member: '测试成员', title: '测试直播' }, highlight, 60, 'QUJD', []).schema;
+
+    expect(schema.properties.lines.items.properties.sung.type).toBe('BOOLEAN');
+    expect(schema.properties.lines.items.required).not.toContain('sung'); // 没写的当成说的话
+
+    const script: ReturnType<typeof readScript> = readScript({
+      lines: [
+        { start: 1, end: 3, text: '我降个调', keep: true, emphasis: [], sung: false },
+        { start: 4, end: 24, text: '唱《北京欢迎你》', keep: true, emphasis: [], sung: true },
+        { start: 25, end: 27, text: '这个歌不能这么唱', keep: true, emphasis: [], sung: 'true' }
+      ]
+    }, highlight);
+
+    expect(script.lines.map((item: { sung?: boolean }): boolean | undefined => item.sung)).toEqual([undefined, true, undefined]);
+    expect('sung' in script.lines[0]).toBe(false);
+  });
+
   test('读出句子、标题、简介、看点', (): void => {
     const script: ReturnType<typeof readScript> = readScript({
       lines: [{ start: 1.5, end: 3, text: '一句话', keep: true, emphasis: ['一句'] }, { start: '4', end: 5, text: '另一句' }],

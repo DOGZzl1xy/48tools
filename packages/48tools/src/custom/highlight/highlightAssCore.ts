@@ -232,17 +232,34 @@ export interface PlacedDanmu extends DanmuLine {
   at: number; // 在成片里出现的时间
 }
 
-export function placeDanmu(danmu: Array<DanmuLine>, clipStart: number, segments: Array<Segment>, total: number): Array<PlacedDanmu> {
+/**
+ * 直播、电台的弹幕在成片里提前这么多秒出现（用户 2026-12-02 定的：「现在的弹幕延迟太多了」，先说提早 1-2 秒，接着说「还是不够，得 3 秒左右」）。
+ * 弹幕文件里记的是观众发出来的时间，比她说那句话晚（看到直播有延迟，再加上打字）。2026-12-02 一位成员那一场量过：
+ * 她 1:04:50 说「我喝过腋窝」，第一条「？？？」是 3.5 秒后，刷屏是 5.5 秒后；五个片段里复述她原话的弹幕，
+ * 比那句话的开头晚的时间中位数是 8 秒，四分之一在 5.7 秒以内。提前 3 秒，反应离那句话近了，一般还是在那句话后面。
+ * 公演的弹幕是从 B 站录的、另外对过时间（见 ./highlightStageSync），不提前。
+ */
+export const DANMU_LEAD: number = 3;
+
+/**
+ * 弹幕在成片里什么时候出现
+ * @param { Array<DanmuLine> } danmu - 整场的弹幕
+ * @param { number } clipStart - 这一段在录播里从第几秒开始
+ * @param { Array<Segment> } segments - 成片由这一段里的哪几截拼成
+ * @param { number } total - 成片的长度（秒）
+ * @param { number } [lead] - 每条弹幕提前多少秒（见 DANMU_LEAD）
+ */
+export function placeDanmu(danmu: Array<DanmuLine>, clipStart: number, segments: Array<Segment>, total: number, lead: number = 0): Array<PlacedDanmu> {
   if (segments.length === 0) return [];
 
-  const firstAbs: number = clipStart + segments[0].start;
+  const firstAbs: number = clipStart + segments[0].start + lead;
   const items: Array<PlacedDanmu> = danmu
     .filter((item: DanmuLine): boolean => item.time < firstAbs && item.time > firstAbs - 90)
     .slice(-5)
     .map((item: DanmuLine): PlacedDanmu => ({ ...item, at: 0 }));
 
   for (const item of danmu) {
-    const time: number = item.time - clipStart;
+    const time: number = item.time - lead - clipStart;
     const at: number | null = toOut(segments, time);
 
     if (at !== null) {

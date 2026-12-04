@@ -131,6 +131,10 @@ export function alignChars(
       const acrossPause: boolean = hint !== undefined && i >= 2 && j >= 2
         && hint.group[i - 1] === hint.group[i - 2] && hint.time[j - 1] - hint.time[j - 2] > PAUSE_SECONDS;
       const change: number = a[i - 1] === b[j - 1] ? 0 : EDIT;
+      // 一句话说到一半时跳过识别出来的字，比在两句话之间跳过多算半个错字：一句话的字尽量对到连在一起的一串字上。
+      // 没有这一条时，跳过多少个字、在哪里跳代价都一样，一句话的前半句和后半句可以对到隔了十几秒的两处
+      // （2026-12-02 一位成员边唱边说的一段：「别让我遇，遇见你」的「别让」对到了 5 秒后唱的歌词上，「你」对到了 16 秒后）
+      const insideLine: boolean = hint !== undefined && i < a.length && hint.group[i - 1] === hint.group[i];
 
       for (let state: number = 0; state < 3; state++) {
         // 走到这一格之前在哪一格
@@ -143,7 +147,7 @@ export function alignChars(
 
           if (base >= FAR) continue;
 
-          const total: number = base + (state === 0 ? change + (before === 0 && acrossPause ? 1 : 0) : EDIT);
+          const total: number = base + (state === 0 ? change + (before === 0 && acrossPause ? 1 : 0) : EDIT + (state === 2 && insideLine ? 1 : 0));
 
           if (total < best) {
             best = total;
@@ -232,14 +236,27 @@ export function timeLinesByTokens(lines: Array<CaptionLine>, tokens: Array<Timed
 
   if (total === 0 || matched / total < MIN_TOTAL_RATIO) return { lines, matched, total, used: false };
 
+  // 每句话对到了识别结果的哪些字、其中完全相同的有几个
+  const owns: Array<Array<{ index: number; same: boolean }>> = [];
+  let offset: number = 0;
+
+  for (const chars of lineChars) {
+    owns.push(pairs.slice(offset, offset + chars.length));
+    offset += chars.length;
+  }
+
+  const sames: Array<number> = owns.map((own: Array<{ same: boolean }>): number => own.filter((pair: { same: boolean }): boolean => pair.same).length);
+  // 相同的字够多：这句话的时间有依据
+  const solid: Array<boolean> = lineChars.map((chars: Array<string>, order: number): boolean => (
+    chars.length > 0 && sames[order] >= Math.max(1, Math.ceil(chars.length * MIN_LINE_RATIO))));
+
   // 每句话：用这句里对上的第一个、最后一个字的时间推出开始和结束
   const timed: Array<CaptionLine & { anchored: boolean }> = [];
-  let offset: number = 0;
 
   lines.forEach((line: CaptionLine, order: number): void => {
     const count: number = lineChars[order].length;
-    const own: Array<{ index: number; same: boolean }> = pairs.slice(offset, offset + count);
-    const same: number = own.filter((pair: { same: boolean }): boolean => pair.same).length;
+    const own: Array<{ index: number; same: boolean }> = owns[order];
+    const same: number = sames[order];
     // 只认完全相同的字的时间（对成错字的那些，位置可能差一两个字）
     const first: number = own.findIndex((pair: { same: boolean }): boolean => pair.same);
     let last: number = -1;
@@ -247,12 +264,16 @@ export function timeLinesByTokens(lines: Array<CaptionLine>, tokens: Array<Timed
     own.forEach((pair: { same: boolean }, position: number): void => {
       if (pair.same) last = position;
     });
-    offset += count;
 
-    if (count === 0 || first === -1 || same < Math.max(1, Math.ceil(count * MIN_LINE_RATIO))) {
+    if (!solid[order]) {
       // 相同的字太少，但这句话整句对到了识别结果里连在一起的一串字上（多半是本地模型把人名、梗听错了，
-      // 比如「彤馨恋BE了呀」听成「我今天闭异了呀」）：前后的句子都对上了，夹在中间的这串字就是这句话，用它的时间
-      const run: { start: number; end: number } | null = count > 0 ? substitutedRun(own, heard, count, same) : null;
+      // 比如「彤馨恋BE了呀」听成「我今天闭异了呀」）：前后的句子都对上了，夹在中间的这串字就是这句话，用它的时间。
+      // 「前后的句子都对上了」要真的成立才行：挨着的句子自己也没对上时，那串字可能是别的声音。
+      // 2026-12-02 一位成员唱《北京欢迎你》的一段，本地模型只听出了歌词，接下来四句话一个字都没听出来，
+      // 这四句就被当成「听错了的歌词」贴到了开头唱的那十秒上（字幕出来时她还在唱，用户发现的）
+      const between: boolean = (order > 0 || order < lines.length - 1)
+        && (order === 0 || solid[order - 1]) && (order === lines.length - 1 || solid[order + 1]);
+      const run: { start: number; end: number } | null = between ? substitutedRun(own, heard, count, same) : null;
 
       if (run) {
         timed.push({ ...line, start: Math.max(0, run.start - LEAD), end: Math.min(length, Math.max(run.start + 0.2, run.end + TAIL)), anchored: true });

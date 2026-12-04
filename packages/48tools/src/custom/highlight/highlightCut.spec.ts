@@ -1,12 +1,73 @@
 /**
  * 录播自动切片的「剪」：整理模型给的句子、离得近的连在一起、留下的句子拼成几段、时间换算。
  */
-import { tidyLines, joinNearby, buildSegments, toOut, JOIN_GAP, OLD_GAP } from './highlightCut';
+import { tidyLines, placeSung, joinNearby, buildSegments, toOut, JOIN_GAP, OLD_GAP } from './highlightCut';
 import type { CaptionLine, Segment } from './highlightTypes';
 
 function line(start: number, end: number, keep: boolean = true, text: string = '一句话'): CaptionLine {
   return { start, end, text, keep, emphasis: [] };
 }
+
+/* 一段唱歌 */
+function sung(start: number, end: number, keep: boolean = true): CaptionLine {
+  return { start, end, text: '唱《北京欢迎你》', keep, emphasis: [], sung: true };
+}
+
+describe('唱歌的那几行', (): void => {
+  const span: (item: CaptionLine) => Array<number> = (item: CaptionLine): Array<number> => [item.start, item.end];
+
+  test('整理句子时记着哪几行是唱歌', (): void => {
+    const lines: Array<CaptionLine> = tidyLines([sung(5, 25), line(0, 3), { ...line(26, 28), sung: 'yes' as unknown as boolean }], 100);
+
+    expect(lines.map((item: CaptionLine): boolean | undefined => item.sung)).toEqual([undefined, true, undefined]);
+  });
+
+  test('留下的两句话隔了二十秒，中间是一段要留的唱歌：连成一截，不再当成空白剪掉', (): void => {
+    // 2026-12-02 一位成员：「它应该，嗯我想一想」说完用腾格尔的唱法唱了 20 秒，才说「谢谢，有没有人欢迎我的」
+    const spoken: Array<CaptionLine> = [line(44.3, 46.1), line(66.4, 68.7)];
+
+    expect(buildSegments(joinNearby(spoken), 120).segments).toHaveLength(2); // 以前：中间的唱歌被剪掉
+
+    const lines: Array<CaptionLine> = placeSung([spoken[0], sung(48, 63.5), spoken[1]], spoken, 120);
+    const { segments, total }: { segments: Array<Segment>; total: number } = buildSegments(joinNearby(lines), 120);
+
+    expect(segments).toHaveLength(1);
+    expect(total).toBeCloseTo(68.7 + 2.5 - 44);
+  });
+
+  test('模型给唱歌标的时间伸到了前后那句话里：截掉伸出去的部分', (): void => {
+    // 说的话对过时间以后是 10~12、30~33；模型说唱歌是 11~31
+    const lines: Array<CaptionLine> = placeSung([line(9, 11), sung(11, 31), line(31, 34)], [line(10, 12), line(30, 33)], 60);
+
+    expect(lines.map(span)).toEqual([[10, 12], [12, 30], [30, 33]]);
+    expect(lines[1].sung).toBe(true);
+  });
+
+  test('模型标的时间整体偏了，唱歌整段落在后面那句话之后：当它占满前后两句之间', (): void => {
+    // 说的话对过以后比模型标的早了十几秒（35~37、66~68）；模型说唱歌在 70~80
+    const lines: Array<CaptionLine> = placeSung([line(50, 52), sung(70, 80), line(81, 83)], [line(35, 37), line(66, 68)], 120);
+
+    expect(lines.map(span)).toEqual([[35, 37], [37, 66], [66, 68]]);
+  });
+
+  test('开头、结尾的唱歌只有一边有话可靠：不越过那句话，另一边照模型标的；前后两句话挨着时不要这一行', (): void => {
+    expect(placeSung([sung(0.5, 14), line(13, 15)], [line(13.6, 14.5)], 60).map(span)).toEqual([[0.5, 13.6], [13.6, 14.5]]);
+    expect(placeSung([line(13, 15), sung(14, 40)], [line(13.6, 14.5)], 60).map(span)).toEqual([[13.6, 14.5], [14.5, 40]]);
+    expect(placeSung([line(1, 3), sung(3, 3.4), line(3.5, 5)], [line(1, 3.2), line(3.5, 5)], 60).map(span)).toEqual([[1, 3.2], [3.5, 5]]);
+  });
+
+  test('没有唱歌的：原样', (): void => {
+    const spoken: Array<CaptionLine> = [line(1, 2), line(3, 4)];
+
+    expect(placeSung([line(1.1, 2.1), line(3.1, 4.1)], spoken, 60)).toEqual(spoken);
+  });
+
+  test('不要的唱歌和不要的话一样：隔得远就剪掉', (): void => {
+    const lines: Array<CaptionLine> = [line(0, 5), sung(6, 40, false), line(41, 45)];
+
+    expect(buildSegments(joinNearby(lines), 60).segments).toHaveLength(2);
+  });
+});
 
 describe('tidyLines', (): void => {
   test('按时间排好，空的、时间不对的去掉，相邻的不重叠', (): void => {

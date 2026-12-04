@@ -13,7 +13,7 @@ import * as path from 'node:path';
 import * as process from 'node:process';
 import { renderDrafts, retitleClip, writeDrafts, type ClipResult, type HighlightDeps, type HighlightJob, type HighlightProgress } from './highlightPipeline';
 import { coverDir, coverFiles, frameFile, makeCovers, thumbFile } from './highlightCover';
-import { editLine, editPoint, pickTitle } from './highlightDraft';
+import { draftSegments, editLine, editPoint, pickTitle } from './highlightDraft';
 import { highlightOf, isRestyled, newShowInfo, withDraft, withResult, type ShowInfo, type ShowItem } from './highlightShow';
 import { mediaDuration, pickFonts, pixelAt } from './highlightFfmpeg';
 import { titleStrip, type Strip } from './highlightAss';
@@ -203,5 +203,53 @@ function audioHash(file: string): string {
     expect(fs.readFileSync(clips[0].video).equals(kept)).toBe(true);
     expect(fs.readFileSync(clips[0].cover).equals(oldCover)).toBe(false);
     expect(fs.existsSync(job.workDir) && fs.readdirSync(job.workDir).some((name: string): boolean => name.startsWith('title-'))).toBe(false);
+  }, 600_000);
+
+  test('唱歌写成一行：留下的两句话中间隔着一段要留的唱歌，剪出来是连着的；没有这一行时中间会被剪掉', async (): Promise<void> => {
+    /* 第二句话和第一句隔了 27 秒；withSong 时中间那 25 秒是一段要留的唱歌 */
+    async function write(name: string, withSong: boolean): Promise<ClipDraft | string> {
+      const outDir: string = path.join(dir, name);
+      const job: HighlightJob = {
+        liveId: name, member: 'SNH48 测试成员', title: '测试', date: '2026.12.02', count: 'auto', outDir, workDir: path.join(outDir, '.work'), ffmpeg: FFMPEG,
+        gemini: { apiKey: 'test-key', model: 'test-model', baseUrl: 'https://gemini.invalid', via: 'api' }
+      };
+      const fake: typeof fetch = ((_url: string, init: { body: string }): Promise<Response> => {
+        const answer: unknown = askKind(init) === 'script' ? {
+          lines: [
+            { start: 16, end: 20, text: '我降个调', keep: true, emphasis: [] },
+            ...(withSong ? [{ start: 21, end: 46, text: '唱《示例歌》', keep: true, emphasis: [], sung: true }] : []),
+            { start: 47, end: 51, text: '这个歌不能这么唱', keep: true, emphasis: [] },
+            { start: 52, end: 70, text: '最后一句话说得很长', keep: true, emphasis: [] }
+          ],
+          titles: ['标题一', '标题二', '标题三'], more: [], description: '简介。', points: ['亮点'], people: []
+        } : { best: 1 };
+
+        return Promise.resolve(new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(answer) }] } }] })));
+      }) as unknown as typeof fetch;
+      const info: ShowInfo = newShowInfo(job, {
+        model: 'test-model', duration: 220, summaries: [], notes: [], recommended: new Set([0]),
+        items: [{ start: 20, end: 70, title: '边唱边说', cover: '', quote: '', reason: '说明', score: 9 } as ShowItem]
+      });
+      let written: ClipDraft | string = '没有写';
+
+      await writeDrafts(job, {
+        liveInfo: (): Promise<never> => Promise.reject(new Error('不该下载')), fetchText: (): Promise<never> => Promise.reject(new Error('不该下载')), fetchImpl: fake
+      }, { source, danmu: [] }, info, (): void => undefined, (_item: ShowItem, one: ClipDraft | string): Promise<void> => {
+        written = one;
+
+        return Promise.resolve();
+      });
+
+      return written;
+    }
+
+    const draft: ClipDraft = await write('sung', true) as ClipDraft;
+
+    expect(draft.lines.map((line: { sung?: boolean }): boolean => line.sung === true)).toEqual([false, true, false, false]);
+    expect(draft.lines[1]).toMatchObject({ text: '唱《示例歌》', keep: true });
+    expect(draftSegments(draft).segments).toHaveLength(1);
+    expect(draftSegments(draft).total).toBeGreaterThan(50);
+    // 以前（唱歌不写成一行）：中间那 27 秒是空白，剪掉以后不到 45 秒，这个片段就写不成了
+    expect(await write('unsung', false)).toContain('剪完是');
   }, 600_000);
 });

@@ -392,14 +392,20 @@ function DraftPanel(props: DraftPanelProps): ReactElement {
           <div className="picks-captions">
             { made ? <div className="picks-meta">已经渲染了：改字幕要先打开「重切」。</div> : null }
             {
-              kept.map(({ line, index }: { line: CaptionLine; index: number }): ReactElement => (
+              kept.map(({ line, index }: { line: CaptionLine; index: number }): ReactElement => (line.sung ? (
+                // 唱歌的一段：留在成片里，不显示成字幕，没有字可以改
+                <div key={ index } className="picks-row">
+                  <span className="picks-meta">{ clock(draft.start + line.start) }</span>
+                  <span className="picks-meta">♪ { line.text }（唱歌，{ Math.round(line.end - line.start) } 秒，不显示字幕）</span>
+                </div>
+              ) : (
                 <CaptionRow key={ index }
                   line={ line }
                   at={ draft.start + line.start }
                   locked={ locked || made }
                   onSave={ (text: string): Promise<unknown> => onDraft((now: ClipDraft): ClipDraft => editLine(now, index, text)) }
                 />
-              ))
+              )))
             }
           </div>
         ) : null

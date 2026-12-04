@@ -4,7 +4,7 @@
 import { stageTeamTag } from './highlightStage';
 import {
   basisOf, draftCoverLines, draftPoints, draftPostTitles, draftSegments, editLine, editPoint, fromOut, isOwnTitle, lineAt, lookOf, newDraft,
-  pickTitle, playAt, shownTitle, type DraftInput
+  pickTitle, playAt, shownLines, shownTitle, type DraftInput
 } from './highlightDraft';
 import { toOut } from './highlightCut';
 import type { CaptionLine, ClipDraft, ClipScript, Highlight, Segment } from './highlightTypes';
@@ -163,5 +163,18 @@ describe('时间', (): void => {
     expect(lineAt(lines, 6)?.text).toBe('5 秒的话');
     expect(lineAt(lines, 11.5)?.text).toBe('8 秒的话'); // 说完再停一会儿
     expect(lineAt(lines, 16)).toBeUndefined();          // 剪掉的那句
+  });
+
+  test('唱歌的那几行不是字幕：画面上不显示（位置留着，下标不变），播放时也不当成正在说的话', (): void => {
+    const withSong: Array<CaptionLine> = [line(0), { start: 4, end: 24, text: '唱《北京欢迎你》', keep: true, emphasis: ['北京'], sung: true }, line(25)];
+    const shown: Array<CaptionLine> = shownLines(withSong);
+
+    expect(shown.map((item: CaptionLine): string => item.text)).toEqual(['0 秒的话', '', '25 秒的话']);
+    expect(shown[1]).toMatchObject({ start: 4, end: 24, keep: true, emphasis: [] });
+    expect(withSong[1].text).toBe('唱《北京欢迎你》'); // 草稿里的不动
+    expect(shownLines(lines)).toBe(lines);             // 没有唱歌的原样
+    expect(lineAt(withSong, 10)).toBeUndefined();
+    // 剪的时候照样算：三行连成一截
+    expect(draftSegments({ lines: withSong, length: 60, gap: 15 }).segments).toHaveLength(1);
   });
 });

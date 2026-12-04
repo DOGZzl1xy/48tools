@@ -355,7 +355,8 @@ export function scriptRequest(
               end: { type: 'NUMBER' },
               text: { type: 'STRING' },
               keep: { type: 'BOOLEAN' },
-              emphasis: { type: 'ARRAY', items: { type: 'STRING' } }
+              emphasis: { type: 'ARRAY', items: { type: 'STRING' } },
+              sung: { type: 'BOOLEAN', description: '这一行是一段唱歌（不是说的话）：text 写唱的是什么，不显示成字幕' }
             },
             required: ['start', 'end', 'text', 'keep', 'emphasis']
           }
@@ -395,7 +396,8 @@ export function readScript(data: any, highlight: Highlight, member: string = '')
     end: Number(item?.end),
     text: String(item?.text ?? ''),
     keep: item?.keep === true,
-    emphasis: Array.isArray(item?.emphasis) ? item.emphasis.map(String) : []
+    emphasis: Array.isArray(item?.emphasis) ? item.emphasis.map(String) : [],
+    ...(item?.sung === true ? { sung: true } : {})
   }));
   const points: Array<string> = (Array.isArray(data?.points) ? data.points : [])
     .map((point: unknown): string => String(point ?? '').trim())

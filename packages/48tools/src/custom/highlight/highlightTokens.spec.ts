@@ -139,6 +139,25 @@ describe('timeLinesByTokens', (): void => {
     expect(result.lines[0].start).toBeCloseTo(15.5);
   });
 
+  test('连着几句都没听出来、前面是唱歌：不把这几句当成「听错了的歌词」贴到歌词上（2026-12-02 一位成员）', (): void => {
+    // 实际：0～33 秒唱《北京欢迎你》，35.4「这个歌不能这么唱」，36.4「这个歌应该唱得那个」，38.5「唱得正能量一点」，66.4「谢谢，有没有人欢迎我的」。
+    // 整段识别时歌词听得很清楚，中间三句只听出零星几个字
+    const sung: Array<TimedToken> = [
+      ...heard('人情不用距离', 0.3), ...heard('第几次来没关系有太多话题', 2.52), { text: '北', time: 8.4 }, ...heard('欢迎你', 9.6),
+      ...heard('歌不这歌唱', 35.7), ...heard('一点', 39.36), ...heard('谢谢有没有人欢迎我的', 66.42)
+    ];
+    const result: TokenTiming = timeLinesByTokens([
+      line(35.5, 36.4, '这个歌不能这么唱'), line(36.4, 37.8, '这个歌应该唱得那个'), line(38.5, 39.6, '唱得正能量一点'), line(66.4, 68.6, '谢谢，有没有人欢迎我的')
+    ], sung, 120);
+
+    expect(result.used).toBe(true);
+    // 改之前这三句是 0.3、2.76、5.58：字幕出来的时候她还在唱
+    expect(result.lines[0].start).toBeGreaterThan(30);
+    expect(result.lines[1].start).toBeGreaterThan(30);
+    expect(result.lines[2].start).toBeGreaterThan(30);
+    expect(result.lines[3].start).toBeCloseTo(66.42);
+  });
+
   test('一句话没对上，夹在中间的那串字和它长短差太多：不硬套，保持原来的时间', (): void => {
     const misheard: Array<TimedToken> = [...heard('给我点费大厨了', 10), ...heard('一二三四五六七八九十一二三四五六七八九十', 20), ...heard('都没吃完', 40)];
     const result: TokenTiming = timeLinesByTokens([line(9.5, 11.5, '给我点费大厨了'), line(12, 13, '嗯'), line(39, 41, '都没吃完')], misheard, 60);

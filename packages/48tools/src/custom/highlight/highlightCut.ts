@@ -32,7 +32,8 @@ export function tidyLines(lines: Array<CaptionLine>, clipLength: number): Array<
       keep: line.keep === true,
       emphasis: Array.isArray(line.emphasis)
         ? line.emphasis.filter((word: string): boolean => typeof word === 'string' && word !== '')
-        : []
+        : [],
+      ...(line.sung === true ? { sung: true } : {})
     }))
     .sort((a: CaptionLine, b: CaptionLine): number => a.start - b.start);
 
@@ -41,6 +42,41 @@ export function tidyLines(lines: Array<CaptionLine>, clipLength: number): Array<
 
     return next && line.end > next.start ? { ...line, end: Math.max(line.start + 0.1, next.start) } : line;
   });
+}
+
+const SUNG_MIN: number = 0.5; // 唱歌的一行至少这么长，放不下就不要了
+
+/**
+ * 唱歌的那几行（CaptionLine.sung）放回说的话中间。
+ * 说的话的时间是用声音和本地识别对过的（./highlightAlign、./highlightTokens），唱歌的没法这样对（没有逐字的歌词），用的还是模型标的时间，
+ * 可能差几秒。模型排的先后顺序是可靠的，所以每一段唱歌不许越过它前面、后面那句说的话：伸出去的部分截掉；
+ * 整段都跑到外面去了（模型标的时间整体偏了），就当它占满前后两句之间。
+ * @param { Array<CaptionLine> } all - 模型给的全部句子，按时间排好（tidyLines 的结果），说的话和唱歌的都在里面
+ * @param { Array<CaptionLine> } spoken - 其中说的话，时间对好了的（顺序、数量和 all 里说的话一样）
+ * @param { number } clipLength - 片段的长度（秒）
+ */
+export function placeSung(all: Array<CaptionLine>, spoken: Array<CaptionLine>, clipLength: number): Array<CaptionLine> {
+  const result: Array<CaptionLine> = [];
+  let used: number = 0; // 说的话用到第几句了
+
+  for (const line of all) {
+    if (!line.sung) {
+      spoken[used] && result.push(spoken[used++]);
+      continue;
+    }
+
+    const low: number = result[result.length - 1]?.end ?? 0;
+    const high: number = spoken[used]?.start ?? clipLength;
+
+    if (high - low < SUNG_MIN) continue; // 前后两句话挨着，中间没有地方
+
+    const start: number = Math.min(Math.max(line.start, low), high);
+    const end: number = Math.max(Math.min(line.end, high), low);
+
+    result.push(end - start >= SUNG_MIN ? { ...line, start, end } : { ...line, start: low, end: high });
+  }
+
+  return result;
 }
 
 /**

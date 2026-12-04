@@ -8,7 +8,7 @@ import {
 import { buildStageCoverAss, stageCoverFilter, stageFrameFilter, STAGE_VIDEO, type StageInfo } from './highlightStageAss';
 import { pack, packVersion } from '../sync/packRegistry';
 import { resolveTeam } from './highlightTheme';
-import { coverTag, draftCoverLines, draftPoints, draftSegments, fromOut, lookOf, videoTag } from './highlightDraft';
+import { coverTag, draftCoverLines, draftPoints, draftSegments, fromOut, lookOf, shownLines, videoTag } from './highlightDraft';
 import type { ClipDraft, Highlight } from './highlightTypes';
 
 /**
@@ -210,7 +210,7 @@ export async function makeFrames(input: FrameInput): Promise<void> {
 
   if (!job.stage) {
     await fsP.writeFile(path.join(cwd, 'frame.ass'), buildVideoAss({
-      title: '', tag: videoTag(job), lines: draft.lines, segments, total, danmu, fonts,
+      title: '', tag: videoTag(job), lines: shownLines(draft.lines), segments, total, danmu, fonts,
       radio: job.radio, team: job.team, teamColor: job.teamColor
     }));
   }

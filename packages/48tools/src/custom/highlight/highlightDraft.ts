@@ -34,9 +34,16 @@ export function playAt(segments: Array<Segment>, time: number): { go: 'play' } |
   return next ? { go: 'jump', to: next.start } : { go: 'stop' };
 }
 
-/* 播到 time 时正在说的那句（留下的、没被清空的） */
+/* 播到 time 时正在说的那句（留下的、没被清空的）；唱歌的那几行不是字幕，不算 */
 export function lineAt(lines: Array<CaptionLine>, time: number): CaptionLine | undefined {
-  return lines.findLast((line: CaptionLine): boolean => line.keep && line.start <= time && time <= line.end + 0.9);
+  return lines.findLast((line: CaptionLine): boolean => line.keep && !line.sung && line.start <= time && time <= line.end + 0.9);
+}
+
+/* 画到画面上的字幕：唱歌的那几行（CaptionLine.sung）不显示，和清空了的一样（位置留着，句子的下标不变，剪辑点还对得上） */
+export function shownLines(lines: Array<CaptionLine>): Array<CaptionLine> {
+  return lines.some((line: CaptionLine): boolean => line.sung === true)
+    ? lines.map((line: CaptionLine): CaptionLine => (line.sung ? { ...line, text: '', emphasis: [] } : line))
+    : lines;
 }
 
 export interface DraftInput {

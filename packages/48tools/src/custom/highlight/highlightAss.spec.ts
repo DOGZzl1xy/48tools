@@ -94,6 +94,16 @@ describe('placeDanmu', (): void => {
     expect(placed.every((item: PlacedDanmu): boolean => item.at === 0)).toBe(true);
   });
 
+  test('提前 1.5 秒：每条弹幕早 1.5 秒出现；提前以后落在片段开始之前的，算开头先放上的', (): void => {
+    const placed: Array<PlacedDanmu> = placeDanmu([danmu(111, '开始前半秒发的'), danmu(113.5, '在第一段里'), danmu(146.5, '在第二段里')], 100, segments, 20, 1.5);
+
+    expect(placed.map((item: PlacedDanmu): [string, number] => [item.message, Number(item.at.toFixed(2))])).toEqual([
+      ['开始前半秒发的', 0],
+      ['在第一段里', 2],
+      ['在第二段里', 15]
+    ]);
+  });
+
   test('同一时刻挤在一起的错开', (): void => {
     const placed: Array<PlacedDanmu> = placeDanmu([danmu(112, '甲'), danmu(112.1, '乙'), danmu(112.2, '丙')], 100, segments, 20);
 

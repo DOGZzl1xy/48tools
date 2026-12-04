@@ -40,6 +40,9 @@ export interface CaptionLine {
   text: string;
   keep: boolean;            // 留在成片里
   emphasis: Array<string>;  // 这一句里要加粗的词
+  // 这一行是一段唱歌，不是说的话（用户 2026-12-02 定的「唱歌算留下」）：不显示成字幕，text 写的是唱的什么（给人看的），不拿去打轴；
+  // 留不留、剪不剪和说的话一样算。以前唱歌不写成一行，在剪的时候就是两句话之间的一段空白，超过 JOIN_GAP 会被剪掉（见 ./highlightCut）
+  sung?: boolean;
 }
 
 /* 模型给一个片段写的东西：逐句字幕、标题、简介、封面上的看点 */

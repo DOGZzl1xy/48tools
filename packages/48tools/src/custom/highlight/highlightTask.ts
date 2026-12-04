@@ -330,6 +330,7 @@ export interface QueuedHighlight {
   retry(): unknown;
   whenEnded?(outcome: QueueOutcome, text: string): void; // 找爆点时：找完不算结束，等切完（./pickTask）才叫
   whenFound?(): void;                                    // 找好爆点了，开始等人挑
+  open?(): void;                                         // 点通知打开哪里；不给就是切片页面的这一场（../recap 的速报打开公演排期）
 }
 
 /* 加到切片的队列里（同一时间只切一场，前一场开始切的时候后一场就开始准备），进度在下载队列里 */
@@ -377,7 +378,7 @@ export function enqueueHighlight(item: QueuedHighlight): void {
     onEnd(outcome: QueueOutcome, err?: unknown): void {
       if (outcome === 'done') {
         queueTaskEnd(id, 'done', undefined, text);
-        notify(`${ item.notice ?? (finding ? '找好爆点了' : '切片完成') }：${ job.member } ${ job.title }`, text, (): void => openShow(job.outDir));
+        notify(`${ item.notice ?? (finding ? '找好爆点了' : '切片完成') }：${ job.member } ${ job.title }`, text, item.open ?? ((): void => openShow(job.outDir)));
       } else if (outcome === 'stopped') {
         queueTaskEnd(id, 'stopped', undefined, started
           ? '已停止。再点「重试」会接着做，已经准备好的部分不用重来'
