@@ -9,7 +9,8 @@
  *
  * 注意：
  *   - 用的是测试窗口自己的一份数据（%APPDATA%\Electron），不是平时用的 48tools 的数据；
- *     里面没有登录、没有关注成员时，房间相关的检查会标成「跳过」
+ *     里面没有登录、没有关注成员时，房间相关的检查会标成「跳过」；登录失效了的话，自动切片的对话框也标成「跳过」
+ *   - 主进程的报错这里收不到：要收的话把 UI_CHECK_MAIN 指到一个先接住报错、再启动 packages/main/lib/main.mjs 的包装脚本
  *   - 只看不改：不保存任何设置，不开始下载，不调用语音转文字的接口
  *   - 配置了在线状态服务时，测试窗口会去取成员的在线状态（只读），不会增删服务端的名单；舆情监测也照常拉（只读），不弹系统通知
  *   - 测试窗口也会按设置自动开始「自动抓取」；测试用的那份数据里配置了成员的话，检查期间可能会开始录制
@@ -26,6 +27,7 @@ const require = createRequire(path.join(REPO, 'package.json'));
 const { _electron } = require('playwright-core');
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const errors = [];
+const expectedErrors = []; // 已经知道原因、不算问题的报错（比如测试窗口的登录失效时接口说「非法授权」）
 const results = [];
 
 function check(name, ok, extra = '') {
@@ -44,7 +46,7 @@ fs.mkdirSync(SHOTS, { recursive: true });
 
 const app = await _electron.launch({
   executablePath: require('electron'),
-  args: [path.join(REPO, 'packages/main/lib/main.mjs')],
+  args: [process.env.UI_CHECK_MAIN || path.join(REPO, 'packages/main/lib/main.mjs')], // UI_CHECK_MAIN：换一个入口（比如先接住主进程报错再启动的包装脚本）
   cwd: REPO,
   env: { ...process.env, NODE_ENV: 'development', TEST: 'true' }
 });
@@ -189,7 +191,14 @@ try {
     await sleep(200);
   }
 
-  if (highlightDialog === null) {
+  // 测试窗口那份数据里的口袋48 登录失效了（页面顶上有提示）：取不到录播的信息，对话框打不开，这几项看不了
+  const loginExpired = (await win.locator('.status-login-banner').count()) > 0;
+
+  if (loginExpired) {
+    check('自动切片（测试窗口的口袋48 登录失效了，取不到录播信息）', null);
+    await win.keyboard.press('Escape');
+    expectedErrors.push('非法授权');
+  } else if (highlightDialog === null) {
     check('自动切片（列表前几行没有视频直播）', null);
   } else {
     check('自动切片：对话框', (await highlightDialog.count()) === 1);
@@ -224,7 +233,9 @@ try {
   await win.screenshot({ path: path.join(SHOTS, 'error.png') }).catch(() => undefined);
 }
 
-check('界面没有报错', errors.length === 0, errors.slice(0, 5).join(' | '));
+const unexpected = errors.filter((text) => !expectedErrors.some((known) => text.includes(known)));
+
+check('界面没有报错', unexpected.length === 0, unexpected.slice(0, 5).join(' | '));
 await app.close();
 
 const failed = results.filter((item) => item.ok === false).length;

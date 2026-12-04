@@ -9,3 +9,12 @@
 
 - 代码：`sync/packTypes.ts`、`sync/packRegistry.ts`（现在用的是哪一份）、`sync/packVerify.ts`、`sync/packSync.ts`、`sync/PackStatusRow.tsx`、`sync/memberSource.ts`（成员名单从同步服务取）、`basic/`（自带的默认内容）、`highlight/highlightPromptTypes.ts`、`highlight/highlightGraphicsTypes.ts`、`highlight/highlightAssCore.ts`、`highlight/highlightStageCore.ts`、`highlight/highlightColor.ts`、`scripts/custom/buildPack.mjs`
 - 接入点：`shell/AppShell.tsx`（启动后 `startPackSync`）、`settings/SettingsPage.tsx`、`pocket48Proxy/pocket48Proxy.ts`（本机配置的 `packPublicKey`、`packDir`）、`highlight/highlightGemini.ts`、`highlightStage.ts`、`highlightGlossary.ts`、`glossaryFile.ts`、`highlightTheme.ts`、`highlightAss.ts`、`highlightStageAss.ts`、`highlightCover.ts`、`highlightPipeline.ts`、`bilibili/gongyanSchedule.ts`（改成从 `pack()` 取）、`services/48/jsdelivrCDN/index.ts`（`requestRoomId` 先问同步服务）、`room/memberDirectory.ts`、`jest.config.cjs`（`setupFiles`）、`.gitignore`
+
+## 一台设备改，其他设备只拿
+
+内容包（提示词、排版、配色、配置）只在一台设备上改和签名，其他设备只从服务器拿打好的包、验过签名再用，自己不改。
+这样签名私钥只在那一台设备上；别的设备丢了、换了都不影响内容。
+
+- 源文件（`custom/private/`，不进仓库）在发布时一并备份到自己的服务器，换电脑时取回来接着改。备份和取回的脚本带着服务器的地址，放在本机的 `local/` 里，不进仓库。
+- 备份里不带签名私钥：私钥丢了就重新生成一把，把新的公钥换到每台设备的 `packPublicKey`。
+- 各设备自己的设置（保存位置、时区、用哪个模型……）不在内容包里，也不同步，留在各自的本机。
