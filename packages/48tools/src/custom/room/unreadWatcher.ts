@@ -1,7 +1,7 @@
 import { requestHomeownerMessage, type HomeMessageResult, type CustomMessageV2 } from '@48tools-api/48';
 import { getPocket48Token } from '../../utils/snh48';
 import { sleep } from '../common/util';
-import { getRoomState, syncNewest, toItems, ensureChannel, type RoomMember, type RoomMessageItem } from './roomStore';
+import { getRoomState, syncNewest, toItems, ensureChannel, repairFollowAvatars, type RoomMember, type RoomMessageItem } from './roomStore';
 import { noteMessages, getViewing, getSeen, handleWindowFocus } from './unreadStore';
 import { taskOk, taskFailed, taskOff } from '../status/taskRegistry';
 
@@ -12,6 +12,7 @@ import { taskOk, taskFailed, taskOff } from '../status/taskRegistry';
  *   - 这次运行里打开过的房间：直接把新消息补进去（顺便存进本地缓存），点进去时已经是最新的
  *   - 没打开过的房间：只取最新的一两批（每批 50 条）来数未读，不写缓存
  * 每个关注的成员每 2 分钟发 1 个请求，成员之间隔一小会儿，不会一下子发出一大堆。
+ * 每一轮开始时顺便把关注列表里的口袋头像换成公式照（首页也显示这些头像，不用等打开「房间消息」；每人每次运行最多问成功一次）。
  * 接入点：custom/shell/AppShell.tsx 启动时调用 startUnreadWatcher。
  */
 const CHECK_INTERVAL: number = 120_000;
@@ -78,6 +79,8 @@ export async function checkFollowedRooms(): Promise<void> {
   if (checking) return;
 
   if (!getPocket48Token()) return taskOff(TASK, '还没有登录口袋48');
+
+  repairFollowAvatars();
 
   const follows: Array<RoomMember> = getRoomState().follows;
   let failed: number = 0;
