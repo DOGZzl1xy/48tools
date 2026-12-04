@@ -17,25 +17,27 @@ import {
 import {
   applyServerEvents,
   applyServerPresence,
-  getPresenceEventsCursor,
+  getPresenceEventsSince,
   markPresenceServiceDown,
   setPresencePending,
   setPresenceServiceConfigured,
   type PresenceFallbackLookup
 } from './presenceStore';
+import { startLiveWatcher } from './liveWatcher';
 
 /**
  * 远端在线状态服务的纯 HTTP 后台同步器：
  *   - userId 取本机已登录口袋48账号的 accid（稳定、每人唯一）
  *   - 启动时 & 每次本地关注列表变化（加/删）时，把完整关注清单全量推给 POST /list（服务端自行 diff 与解析）
- *   - 每 30 秒拉一次 GET /presence?userId=<accid>，直接按响应里的 ownerId 更新 UI
- *   - 启动 / 断线恢复 / 电脑休眠唤醒时拉一次 GET /events?since=<游标>&userId=<accid> 补齐期间上下线记录
+ *   - 每 25 秒拉一次 GET /presence?userId=<accid>（接口文档建议 20～30 秒），直接按响应里的 ownerId 更新 UI
+ *   - 启动 / 断线恢复 / 电脑休眠唤醒时拉一次 GET /events?since=<上次 serverTime 往回 10 分钟>&userId=<accid> 补齐期间上下线记录
+ *   - 同时启动直播间进出记录轮询（./liveWatcher：GET /live/events）
  *   - 服务不可用、link.connected=false 或 stale=true 时静默显示「未知」并自动重试，不弹窗打扰
  *   - 测试窗口（检查脚本启动的）只读：照常取状态，不推关注清单。测试用的那份数据登录的可能和平时用的是同一个账号，
  *     推了就会把服务端那份真实的清单整份换掉
  * 接入点：custom/shell/AppShell.tsx 启动时调用 startPresenceWatcher。
  */
-const POLL_INTERVAL_MS: number = 30_000;
+const POLL_INTERVAL_MS: number = 25_000;
 const FIRST_SYNC_DELAY_MS: number = 3_000;
 const FOLLOW_DEBOUNCE_MS: number = 400;
 const WAKE_GAP_MS: number = 90_000;
@@ -58,8 +60,8 @@ export function isPresenceReadOnly(): boolean {
   return Boolean(initial?.isTest) || process.env.TEST === 'true';
 }
 
-/* 为服务端历史旧事件（升级前尚未带 ownerId 字段）提供纯内存兜底映射，不发任何请求 */
-function buildFallbackLookup(): PresenceFallbackLookup {
+/* 为服务端历史旧事件（升级前尚未带 ownerId 字段）和直播接口（只带 accid）提供纯内存兜底映射，不发任何请求 */
+export function buildFallbackLookup(): PresenceFallbackLookup {
   const byAccid: Map<string, number> = new Map(trackedAccidToOwner);
   const byName: Map<string, number> = new Map();
   const nameCounts: Map<string, number> = new Map();
@@ -118,7 +120,7 @@ export async function syncPresenceEvents(userId?: string, config?: PresenceClien
   syncingEvents = true;
 
   try {
-    const since: number = getPresenceEventsCursor(uid);
+    const since: number = getPresenceEventsSince(uid);
     const res: PresenceEventsResponse = await fetchPresenceEvents({ since, userId: uid, config: cfg });
 
     return applyServerEvents(res, uid, buildFallbackLookup());
@@ -279,6 +281,7 @@ export function startPresenceWatcher(): void {
 
   started = true;
   setPresenceServiceConfigured(true);
+  startLiveWatcher({ getLookup: buildFallbackLookup });
 
   onFollowChange((): void => {
     scheduleFollowListSync();

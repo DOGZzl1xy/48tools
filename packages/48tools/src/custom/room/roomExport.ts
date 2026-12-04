@@ -11,6 +11,7 @@ import { getFilePath } from '../../utils/utils';
 import { source } from '../../utils/snh48';
 import type { SendDataItem } from '../../pages/48/types';
 import { getAllTranscripts } from '../transcribe/transcriptCache';
+import { pickTranscript } from '../transcribe/serverVoiceCore';
 import { showTimeWithZone } from '../time/appTime';
 import { readAllCached, type RoomMember, type RoomStream } from './roomStore';
 import { voiceReplyOf, type VoiceReply } from './roomSearchText';
@@ -18,35 +19,38 @@ import { voiceReplyOf, type VoiceReply } from './roomSearchText';
 /**
  * 房间消息的导出和房间背景图下载（从 RoomPage 里拆出来的）。
  * 导出沿用原版的格式和生成代码（pages/48/RoomMessage/utils）；导出的是本地已有的全部消息（本地缓存 + 这次加载的）。
- * 转过文字的语音，会把文字一起写进导出的文件：JSON 里是语音那一条 bodys 的 transcript，HTML 里显示在播放条下面
+ * 转过文字的语音（本机转的，或者服务器转好拉下来的），会把文字一起写进导出的文件：JSON 里是语音那一条 bodys 的 transcript，HTML 里显示在播放条下面
  * （接入点：pages/48/RoomMessage/utils/HTMLComponents.tsx 里加了两处显示 transcript）。
  */
 const HTML_PAGE_SIZE: number = 1_000; // 导出 html 时每个文件多少条
 const JSON_PAGE_SIZE: number = 3_000;
 
-/* 导出的一条消息如果是语音：它在转写缓存里的标识（和 MessageBubble 里用的一致） */
-function voiceIdOf(item: SendDataItem): string | undefined {
+/**
+ * 导出的一条消息如果是语音：它在转写缓存里的标识（和 MessageBubble 里用的一致），后面跟着语音地址
+ * （服务器转好的字是按地址存的）。不是语音返回空
+ */
+function voiceKeysOf(item: SendDataItem): Array<string | undefined> {
   const bodys: any = item.bodys;
 
   const reply: VoiceReply | undefined = voiceReplyOf(item.msgType as string, bodys); // 语音回复（bodys 是字符串也行）
 
-  if (reply) return reply.url;
+  if (reply) return [reply.url];
 
-  if (!bodys || typeof bodys !== 'object') return undefined;
+  if (!bodys || typeof bodys !== 'object') return [];
 
-  if (item.msgType === 'AUDIO') return bodys.md5 || bodys.url;
+  if (item.msgType === 'AUDIO') return [bodys.md5, bodys.url];
 
   if ((item.msgType as string) === 'FLIPCARD_AUDIO') {
     const info: any = bodys.filpCardInfo ?? bodys.flipCardInfo ?? bodys.filpCardAudioInfo ?? bodys.flipCardAudioInfo;
 
     try {
-      return JSON.parse(info.answer).url; // formatSendData 已经把地址补全了
+      return [JSON.parse(info.answer).url]; // formatSendData 已经把地址补全了
     } catch {
-      return undefined;
+      return [];
     }
   }
 
-  return undefined;
+  return [];
 }
 
 /* 给语音消息带上转好的文字，返回带上了多少条 */
@@ -54,8 +58,7 @@ export function attachTranscripts(data: Array<SendDataItem>, transcripts: Map<st
   let count: number = 0;
 
   for (const item of data) {
-    const id: string | undefined = voiceIdOf(item);
-    const text: string | undefined = id === undefined ? undefined : transcripts.get(id);
+    const text: string | undefined = pickTranscript(transcripts, voiceKeysOf(item));
 
     // bodys 是字符串（原版没有解析的类型）时没法带上
     if (text && item.bodys && typeof item.bodys === 'object') {

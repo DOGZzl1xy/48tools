@@ -5,6 +5,8 @@ import {
   applyServerPresence,
   applyServerEvents,
   getPresenceEventsCursor,
+  getPresenceEventsSince,
+  PRESENCE_EVENTS_OVERLAP_MS,
   markPresenceServiceDown,
   updateMemberPresence,
   appendPresenceEvent,
@@ -134,7 +136,7 @@ describe('presenceStore', function(): void {
     expect(getUnreadState().dividers).toEqual({});
   });
 
-  test('applyServerEvents 直接按 ownerId 批量导入历史事件、按最大 t 推进游标且去重', function(): void {
+  test('applyServerEvents 直接按 ownerId 批量导入历史事件、游标记 serverTime 且去重', function(): void {
     const added1: number = applyServerEvents({
       serverTime: 50_000,
       retentionMs: 7 * 86_400_000,
@@ -145,13 +147,13 @@ describe('presenceStore', function(): void {
     }, 'user_a');
 
     expect(added1).toBe(2);
-    expect(getPresenceEventsCursor('user_a')).toBe(30_000);
+    expect(getPresenceEventsCursor('user_a')).toBe(50_000);
     expect(getPresenceState().events[1001]).toEqual([
       { ownerId: 1001, time: 10_000, kind: 'online' },
       { ownerId: 1001, time: 30_000, kind: 'offline' }
     ]);
 
-    // 重复事件忽略，只接纳新事件并推进到新最大 t
+    // 重复事件忽略，只接纳新事件，游标推进到新的 serverTime
     const added2: number = applyServerEvents({
       serverTime: 80_000,
       retentionMs: 7 * 86_400_000,
@@ -163,10 +165,81 @@ describe('presenceStore', function(): void {
     }, 'user_a');
 
     expect(added2).toBe(1);
-    expect(getPresenceEventsCursor('user_a')).toBe(70_000);
+    expect(getPresenceEventsCursor('user_a')).toBe(80_000);
     expect(getPresenceState().events[1001]).toHaveLength(3);
     expect(getUnreadState().counts).toEqual({});
     expect(getUnreadState().dividers).toEqual({});
+  });
+
+  test('心跳模型：带上 lastSeenAt / source；列表连接断开时即使成员写着在线也全员未知', function(): void {
+    const t0: number = Date.UTC(2026, 11, 2, 12, 0, 0);
+
+    applyServerPresence({
+      serverTime: t0 + 60_000,
+      link: { connected: true, mainConnected: true, lastPollAt: t0 + 59_000, node: 'n1', listNode: 'n2' },
+      members: [
+        { ownerId: 2001, accid: 'acc_a', name: '甲', online: true, since: t0, stale: false, lastSeenAt: t0 + 50_000, source: 'live-host' },
+        { ownerId: 2002, accid: 'acc_b', name: '乙', online: false, since: t0 - 600_000, stale: false, lastSeenAt: t0 - 600_000, source: 'speak' },
+        { ownerId: 2003, accid: 'acc_c', name: '丙', online: true, since: t0, stale: true, lastSeenAt: null, source: null }
+      ]
+    });
+
+    const s1: Record<number, MemberPresence> = getPresenceState().byOwner;
+
+    expect(s1[2001]).toMatchObject({ status: 'online', since: t0, lastSeenAt: t0 + 50_000, source: 'live-host', accid: 'acc_a' });
+    expect(s1[2002]).toMatchObject({ status: 'offline', since: t0 - 600_000, source: 'speak' });
+    expect(s1[2003].status).toBe('unknown');
+    expect(presenceLabel(s1[2003])).toBe('状态未知');
+
+    // 列表连接断了：服务端仍给 online=true / stale=false 也一律未知，不写下线记录
+    applyServerPresence({
+      serverTime: t0 + 90_000,
+      link: { connected: false, mainConnected: true, lastPollAt: t0 + 60_000 },
+      members: [
+        { ownerId: 2001, accid: 'acc_a', name: '甲', online: true, since: t0, stale: false, lastSeenAt: t0 + 50_000, source: 'live-host' },
+        { ownerId: 2002, accid: 'acc_b', name: '乙', online: false, since: t0 - 600_000, stale: false }
+      ]
+    });
+
+    const s2: Record<number, MemberPresence> = getPresenceState().byOwner;
+
+    expect([s2[2001].status, s2[2002].status, s2[2003].status]).toEqual(['unknown', 'unknown', 'unknown']);
+    expect(s2[2001].lastSeenAt).toBe(t0 + 50_000);
+    expect(getPresenceState().service.connected).toBe(false);
+    expect(getPresenceState().events[2001]).toBeUndefined();
+    expect(getPresenceState().events[2002]).toBeUndefined();
+  });
+
+  test('增量拉 /events 往回多看一段：晚写出来的下线事件（时间是最后一次心跳）不会漏', function(): void {
+    const t0: number = Date.UTC(2026, 11, 2, 12, 0, 0);
+
+    expect(getPresenceEventsSince('user_b')).toBe(0);
+
+    applyServerEvents({ serverTime: t0, retentionMs: 7 * 86_400_000, events: [
+      { t: t0 - 60_000, ownerId: 3001, accid: 'acc_x', name: '丁', online: true }
+    ] }, 'user_b');
+    expect(getPresenceEventsCursor('user_b')).toBe(t0);
+
+    const since: number = getPresenceEventsSince('user_b');
+
+    expect(since).toBe(t0 - PRESENCE_EVENTS_OVERLAP_MS);
+
+    // 她最后一次心跳在 t0 - 30s，8 分钟后服务端才写出下线事件，t 早于上次的 serverTime
+    const lateOffline: number = t0 - 30_000;
+
+    expect(lateOffline).toBeGreaterThan(since);
+
+    const added: number = applyServerEvents({ serverTime: t0 + (9 * 60_000), retentionMs: 7 * 86_400_000, events: [
+      { t: t0 - 60_000, ownerId: 3001, accid: 'acc_x', name: '丁', online: true },
+      { t: lateOffline, ownerId: 3001, accid: 'acc_x', name: '丁', online: false, durationMs: 30_000 }
+    ] }, 'user_b');
+
+    expect(added).toBe(1);
+    expect(getPresenceState().events[3001]).toEqual([
+      { ownerId: 3001, time: t0 - 60_000, kind: 'online' },
+      { ownerId: 3001, time: lateOffline, kind: 'offline' }
+    ]);
+    expect(getPresenceEventsCursor('user_b')).toBe(t0 + (9 * 60_000));
   });
 
   test('短时间窗口内的同类重复事件会被去重', function(): void {
@@ -193,7 +266,7 @@ describe('presenceStore', function(): void {
 
     const timeline: Array<ChatTimelineItem> = mergeChatTimeline(messages, events, false);
 
-    expect(timeline.map((item: ChatTimelineItem): string => (item.kind === 'message' ? item.key : `${ item.event.kind }@${ item.time }`)))
+    expect(timeline.map((item: ChatTimelineItem): string => (item.kind === 'presence' ? `${ item.event.kind }@${ item.time }` : item.key)))
       .toEqual(['online@200', 'm1', 'offline@350', 'm2', 'offline@500', 'online@700']);
 
     const fullTimeline: Array<ChatTimelineItem> = mergeChatTimeline(messages, events, true);

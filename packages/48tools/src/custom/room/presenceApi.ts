@@ -50,10 +50,15 @@ export interface ListSyncResponse {
 }
 
 export interface PresenceLinkInfo {
-  connected: boolean;
+  connected: boolean;              // 在线列表连接是不是好的；false 时所有人按「未知」显示
+  mainConnected?: boolean;         // 收发言广播的主连接（次要信息）
   lastPollAt: number | null;
   node?: string | null;
+  listNode?: string | null;
 }
+
+/* 最后一次心跳的来源：全局房间重连 / 发言 / 她自己在直播 / 她在看别人直播 */
+export type PresenceHeartbeatSource = 'reconnect' | 'speak' | 'live-host' | 'live-watch';
 
 export interface PresenceServerMember {
   ownerId: number;
@@ -61,8 +66,10 @@ export interface PresenceServerMember {
   name: string;
   serverId?: number;
   online: boolean;
-  since: number | null;
-  stale: boolean;
+  since: number | null;            // 在线 = 这一段的上线时刻；离线 = 下线时刻（最后一次心跳）
+  stale: boolean;                  // true = 状态未知，不要当成离线
+  lastSeenAt?: number | null;      // 最后一次心跳的时间
+  source?: PresenceHeartbeatSource | string | null;
 }
 
 export interface PresenceResponse {
@@ -77,6 +84,58 @@ export interface PresenceServerEvent {
   ownerId: number;
   name: string;
   online: boolean;
+  durationMs?: number;             // 下线事件带：这一段在线时长
+}
+
+/* GET /live/now 里的一场直播 */
+export interface LiveServerSession {
+  liveId: string;
+  hostName: string;
+  hostUserId: number;
+  liveType: number;                // 1 = 视频，2 = 电台
+  title?: string;
+  viewers: number | null;          // 真实在线人数，偶尔为 null
+  connected: boolean;
+  lastPollAt?: number | null;
+}
+
+/* GET /live/now 里「名单成员正在看谁的直播」 */
+export interface LiveServerWatching {
+  accid: string;
+  name: string;
+  liveId: string;
+  hostName: string;
+  hostUserId: number;
+  since: number;
+  lastSeen: number;
+}
+
+export interface LiveNowResponse {
+  serverTime: number;
+  listOk: boolean;                 // 直播列表是否正常刷新；false 时数据可能过时，界面显示「暂不可用」
+  lives: Array<LiveServerSession>;
+  watching: Array<LiveServerWatching>;
+}
+
+export interface LiveServerEvent {
+  t: number;
+  type: 'enter' | 'leave';
+  accid: string;
+  name: string;
+  liveId: string;
+  hostName: string;
+  hostUserId: number;
+  liveType: number;
+  enter: number;
+  durationMs?: number;
+  reason?: 'left' | 'live_end' | string;
+  estimated?: boolean;
+}
+
+export interface LiveEventsResponse {
+  serverTime: number;
+  retentionMs: number;
+  events: Array<LiveServerEvent>;
 }
 
 export interface PresenceEventsResponse {
@@ -190,9 +249,13 @@ export function getPresenceConfig(): PresenceClientConfig | undefined {
   return { baseUrl, apiKey, certPem, certPin };
 }
 
-/* 构造带证书 pin 校验的 https.Agent：握手通过且指纹一致后才把连接交给 http 层发送请求头 */
-function createPinnedAgent(certPem: string | undefined, expectedPin: string): https.Agent {
-  const agent: https.Agent = new https.Agent({ keepAlive: false });
+/**
+ * 构造带证书 pin 校验的 https.Agent：握手通过且指纹一致后才把连接交给 http 层发送请求头。
+ * TLS 会话复用时对端不重发证书，getPeerCertificate() 会是空的、拿不到指纹（会被误判成指纹不符）。
+ * 所以这里不缓存会话（maxCachedSessions: 0，tls.connect 也不传 session），每次都完整握手、每次都校验指纹。
+ */
+export function createPinnedAgent(certPem: string | undefined, expectedPin: string): https.Agent {
+  const agent: https.Agent = new https.Agent({ keepAlive: false, maxCachedSessions: 0 });
 
   agent.createConnection = function(
     options: https.RequestOptions,
@@ -222,6 +285,13 @@ function createPinnedAgent(certPem: string | undefined, expectedPin: string): ht
     socket.once('secureConnect', (): void => {
       const peer: tls.PeerCertificate = socket.getPeerCertificate(false);
       const actualPin: string = normalizePin(peer?.fingerprint256);
+
+      // 不缓存会话，正常不会走到复用；万一复用了（拿不到证书），说明这个会话来自之前一次已校验过指纹的完整握手，放行
+      if (!actualPin && socket.isSessionReused()) {
+        finish(null, socket);
+
+        return;
+      }
 
       if (!actualPin || actualPin !== expectedPin) {
         const err: Error = new PresenceApiError(`证书指纹不匹配（收到 ${ actualPin || '无' }）`);
@@ -375,6 +445,47 @@ export function fetchPresenceEvents(options: {
   const endpoint: string = query ? `/events?${ query }` : '/events';
 
   return requestPresenceJson<PresenceEventsResponse>('GET', endpoint, { config: options.config, auth: true });
+}
+
+/* GET /live/now?userId=<id> —— 正在直播的场次 + 名单成员正在看谁的直播 */
+export function fetchLiveNow(options: {
+  userId?: string;
+  config?: PresenceClientConfig;
+} = {}): Promise<LiveNowResponse> {
+  const params: URLSearchParams = new URLSearchParams();
+
+  if (options.userId) params.set('userId', options.userId);
+
+  const query: string = params.toString();
+
+  return requestPresenceJson<LiveNowResponse>('GET', query ? `/live/now?${ query }` : '/live/now', { config: options.config, auth: true });
+}
+
+/* GET /live/events?since=<ms>&userId=<id>&accid=&limit= —— 近 7 天直播间进出事件（升序） */
+export function fetchLiveEvents(options: {
+  since?: number;
+  userId?: string;
+  accid?: string;
+  limit?: number;
+  config?: PresenceClientConfig;
+} = {}): Promise<LiveEventsResponse> {
+  const params: URLSearchParams = new URLSearchParams();
+
+  if (options.since !== undefined && Number.isFinite(options.since) && options.since >= 0) {
+    params.set('since', String(Math.floor(options.since)));
+  }
+
+  if (options.userId) params.set('userId', options.userId);
+
+  if (options.accid) params.set('accid', options.accid);
+
+  if (options.limit !== undefined && Number.isFinite(options.limit) && options.limit > 0) {
+    params.set('limit', String(Math.floor(options.limit)));
+  }
+
+  const query: string = params.toString();
+
+  return requestPresenceJson<LiveEventsResponse>('GET', query ? `/live/events?${ query }` : '/live/events', { config: options.config, auth: true });
 }
 
 /* GET /health —— 健康检查（默认不带鉴权头） */

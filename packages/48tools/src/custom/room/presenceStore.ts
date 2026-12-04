@@ -11,6 +11,7 @@ import { readJson, writeJson } from '../common/util';
 import { roomClock, type RoomClock } from './roomTime';
 import type { RoomMessageItem } from './roomStore';
 import type { ListPendingMember, PresenceEventsResponse, PresenceResponse } from './presenceApi';
+import type { LiveEvent } from './liveStore';
 
 export type { PresenceEvent, PresenceKind } from './presenceCache';
 
@@ -36,6 +37,9 @@ export interface MemberPresence {
   updatedAt: number;
   serverTime?: number;
   changedAt?: number;
+  lastSeenAt?: number;            // 服务端最后一次心跳时间
+  source?: string;                // 最后一次心跳来源：reconnect | speak | live-host | live-watch
+  accid?: string;                 // 服务端给的她的云信账号（成员表里没有账号时，直播间进出靠它对上人）
 }
 
 export interface PresenceServiceState {
@@ -55,7 +59,8 @@ export interface PresenceState {
 
 export type ChatTimelineItem =
   | { kind: 'message'; key: string; time: number; item: RoomMessageItem }
-  | { kind: 'presence'; key: string; time: number; event: PresenceEvent };
+  | { kind: 'presence'; key: string; time: number; event: PresenceEvent }
+  | { kind: 'live'; key: string; time: number; event: LiveEvent };
 
 interface ConfirmedRecord {
   status: 'online' | 'offline';
@@ -65,6 +70,13 @@ interface ConfirmedRecord {
 const LAST_CONFIRMED_KEY: string = 'ROOM_PRESENCE_LAST';
 const EVENTS_CURSOR_KEY: string = 'ROOM_PRESENCE_EVENTS_CURSOR';
 const DEDUPE_WINDOW_MS: number = 5_000;
+
+/**
+ * 增量拉 /events 时往回多看的时间：服务端下线事件的时间取「最后一次心跳」，要等 8 分钟（onlineHoldMs）没心跳才写出来，
+ * 所以写出来时它的 t 已经比当时的 serverTime 早最多 8 分钟多。用 since=上次 serverTime 会漏掉这种事件，回看 10 分钟，重复的按时间去重。
+ */
+export const PRESENCE_EVENTS_OVERLAP_MS: number = 10 * 60_000;
+
 const listeners: Set<() => void> = new Set();
 const loadingOwners: Set<number> = new Set();
 
@@ -143,6 +155,19 @@ function setState(patch: Partial<PresenceState>): void {
 
 export function getPresenceEventsCursor(userId: string = 'default'): number {
   return eventsCursors[userId] ?? 0;
+}
+
+/* 下一次增量拉 /events 用的 since：上次的 serverTime 往回看一段（见 PRESENCE_EVENTS_OVERLAP_MS）；第一次拉为 0 */
+export function getPresenceEventsSince(userId: string = 'default'): number {
+  const cursor: number = getPresenceEventsCursor(userId);
+
+  return cursor > 0 ? Math.max(0, cursor - PRESENCE_EVENTS_OVERLAP_MS) : 0;
+}
+
+function finiteTime(value: unknown): number | undefined {
+  const n: number = Number(value);
+
+  return value !== null && value !== undefined && Number.isFinite(n) && n > 0 ? n : undefined;
 }
 
 export function presenceEventKey(event: PresenceEvent): string {
@@ -353,8 +378,10 @@ function resolveOwnerId(
 }
 
 /**
- * 消费服务端 GET /presence?userId=... 的完整响应（直接按 ownerId 映射；旧数据缺 ownerId 时按内存表兜底）：
- *   - link.connected === false 或 member.stale === true 或 member.since === null → status='unknown'（灰+问号，不写假下线）
+ * 消费服务端 GET /presence?userId=... 的完整响应（直接按 ownerId 映射；旧数据缺 ownerId 时按内存表兜底）。
+ * 服务端是心跳模型：重连 / 发言 / 自己直播 / 看别人直播都会刷新 lastSeenAt，8 分钟没心跳才判下线，下线时间 = 最后一次心跳。
+ *   - link.connected === false（在线列表连接断了）→ 所有人 'unknown'，不管单个成员的 online/stale 怎么写
+ *   - member.stale === true 或 member.since === null → 'unknown'（灰色空心圈，不当成离线，不写假下线）
  *   - 否则 status='online'|'offline'，仅当与上次确认状态发生切换时写入本地时间线缓存
  */
 export function applyServerPresence(response: PresenceResponse, fallback?: PresenceFallbackLookup): void {
@@ -371,7 +398,10 @@ export function applyServerPresence(response: PresenceResponse, fallback?: Prese
     if (ownerId === undefined) continue;
 
     const prev: MemberPresence | undefined = state.byOwner[ownerId];
-    const isUnknown: boolean = !linkConnected || Boolean(item.stale) || item.since === null;
+    const isUnknown: boolean = !linkConnected || Boolean(item.stale) || item.since === null || item.since === undefined;
+    const lastSeenAt: number | undefined = finiteTime(item.lastSeenAt) ?? prev?.lastSeenAt;
+    const source: string | undefined = typeof item.source === 'string' && item.source ? item.source : prev?.source;
+    const accid: string | undefined = typeof item.accid === 'string' && item.accid ? item.accid : prev?.accid;
 
     if (isUnknown) {
       nextByOwner[ownerId] = {
@@ -381,7 +411,10 @@ export function applyServerPresence(response: PresenceResponse, fallback?: Prese
         since: prev?.since,
         updatedAt: serverTime,
         serverTime,
-        changedAt: prev?.changedAt
+        changedAt: prev?.changedAt,
+        lastSeenAt,
+        source,
+        accid
       };
       continue;
     }
@@ -417,7 +450,10 @@ export function applyServerPresence(response: PresenceResponse, fallback?: Prese
       since,
       updatedAt: serverTime,
       serverTime,
-      changedAt: since
+      changedAt: since,
+      lastSeenAt,
+      source,
+      accid
     };
   }
 
@@ -507,10 +543,9 @@ export function applyServerEvents(
     }
   }
 
-  // 有事件时游标推进到最大 t；首次拉取且无历史事件时推进到 serverTime，避免以后每次都查 since=0
-  const nextCursor: number = maxEventTime > 0
-    ? Math.max(prevCursor, maxEventTime)
-    : (prevCursor === 0 && Number.isFinite(response.serverTime) && response.serverTime > 0 ? response.serverTime : prevCursor);
+  // 游标存这次的 serverTime（接口文档的做法），下次用 getPresenceEventsSince 往回多看一段；没有 serverTime 时退回到最大 t
+  const serverTime: number | undefined = finiteTime(response.serverTime);
+  const nextCursor: number = Math.max(prevCursor, serverTime ?? maxEventTime);
 
   if (nextCursor > prevCursor) {
     eventsCursors = { ...eventsCursors, [userId]: nextCursor };
@@ -584,68 +619,69 @@ export async function clearMemberPresence(ownerId: number): Promise<void> {
 }
 
 /**
- * 把消息列表和缓存的上下线记录按时间穿插合并，结果从旧到新。
- * 默认只保留不早于「已加载的最早一条消息」的上下线记录，避免历史记录堆在列表最前面；
+ * 把消息列表、缓存的上下线记录和直播间进出记录按时间穿插合并，结果从旧到新。
+ * 默认只保留不早于「已加载的最早一条消息」的记录，避免历史记录堆在列表最前面；
  * 如果已经翻到最早的消息（includeBeforeOldest = true）或房间还没有消息，则全部显示。
- * 时间完全相同时：上线排在消息前，下线排在消息后。
+ * 时间完全相同时：上线 / 进直播间排在消息前，下线 / 离开排在消息后。
  */
 export function mergeChatTimeline(
   messages: Array<RoomMessageItem>,
   events: Array<PresenceEvent>,
-  includeBeforeOldest: boolean = false
+  includeBeforeOldest: boolean = false,
+  liveEvents: Array<LiveEvent> = []
 ): Array<ChatTimelineItem> {
-  if (events.length === 0) {
-    return messages.map((item: RoomMessageItem): ChatTimelineItem => ({
-      kind: 'message',
-      key: item.key,
-      time: item.raw.msgTime,
-      item
-    }));
-  }
+  const toMessage: (item: RoomMessageItem) => ChatTimelineItem = (item: RoomMessageItem): ChatTimelineItem => ({
+    kind: 'message',
+    key: item.key,
+    time: item.raw.msgTime,
+    item
+  });
+
+  if (events.length === 0 && liveEvents.length === 0) return messages.map(toMessage);
 
   const oldestMsgTime: number | undefined = messages[0]?.raw.msgTime;
-  const visibleEvents: Array<PresenceEvent> = oldestMsgTime !== undefined && !includeBeforeOldest
-    ? events.filter((event: PresenceEvent): boolean => event.time >= oldestMsgTime)
-    : events;
+  const keep: (time: number) => boolean = (time: number): boolean => (
+    oldestMsgTime === undefined || includeBeforeOldest || time >= oldestMsgTime
+  );
+  const side: Array<{ entry: ChatTimelineItem; first: boolean }> = [];
 
-  if (visibleEvents.length === 0) {
-    return messages.map((item: RoomMessageItem): ChatTimelineItem => ({
-      kind: 'message',
-      key: item.key,
-      time: item.raw.msgTime,
-      item
-    }));
+  for (const event of events) {
+    if (keep(event.time)) {
+      side.push({ entry: { kind: 'presence', key: presenceEventKey(event), time: event.time, event }, first: event.kind === 'online' });
+    }
   }
+
+  for (const event of liveEvents) {
+    if (keep(event.time)) {
+      side.push({ entry: { kind: 'live', key: event.key, time: event.time, event }, first: event.type === 'enter' });
+    }
+  }
+
+  if (side.length === 0) return messages.map(toMessage);
+
+  side.sort((a: { entry: ChatTimelineItem; first: boolean }, b: { entry: ChatTimelineItem; first: boolean }): number => a.entry.time - b.entry.time);
 
   const result: Array<ChatTimelineItem> = [];
   let i: number = 0;
   let j: number = 0;
 
-  while (i < messages.length && j < visibleEvents.length) {
+  while (i < messages.length && j < side.length) {
     const msg: RoomMessageItem = messages[i];
-    const ev: PresenceEvent = visibleEvents[j];
-    const eventFirst: boolean = ev.time < msg.raw.msgTime || (ev.time === msg.raw.msgTime && ev.kind === 'online');
+    const ev: { entry: ChatTimelineItem; first: boolean } = side[j];
+    const eventFirst: boolean = ev.entry.time < msg.raw.msgTime || (ev.entry.time === msg.raw.msgTime && ev.first);
 
     if (eventFirst) {
-      result.push({ kind: 'presence', key: presenceEventKey(ev), time: ev.time, event: ev });
+      result.push(ev.entry);
       j++;
     } else {
-      result.push({ kind: 'message', key: msg.key, time: msg.raw.msgTime, item: msg });
+      result.push(toMessage(msg));
       i++;
     }
   }
 
-  while (i < messages.length) {
-    const msg: RoomMessageItem = messages[i++];
+  while (i < messages.length) result.push(toMessage(messages[i++]));
 
-    result.push({ kind: 'message', key: msg.key, time: msg.raw.msgTime, item: msg });
-  }
-
-  while (j < visibleEvents.length) {
-    const ev: PresenceEvent = visibleEvents[j++];
-
-    result.push({ kind: 'presence', key: presenceEventKey(ev), time: ev.time, event: ev });
-  }
+  while (j < side.length) result.push(side[j++].entry);
 
   return result;
 }

@@ -31,6 +31,7 @@ import {
   type PresenceEvent,
   type PresenceState
 } from './presenceStore';
+import { useLiveState, loadLiveHistory, liveEventText, liveHostLabel, type LiveEvent, type LiveState } from './liveStore';
 import {
   loadOlder,
   loadBackTo,
@@ -76,12 +77,16 @@ function ChatView(props: ChatViewProps): ReactElement {
   const allItems: Array<RoomMessageItem> = room.items;
   const memberPresence: MemberPresence | undefined = presence.byOwner[member.ownerId];
   const memberEvents: Array<PresenceEvent> | undefined = presence.events[member.ownerId];
+  const live: LiveState = useLiveState();
+  // 她的云信账号：成员表里有就用成员表的，没有就用上下线服务给的（直播间进出按它找「她去了谁的直播间」）
+  const memberAccid: string | undefined = directory.byId[member.ownerId]?.account || memberPresence?.accid || undefined;
+  const memberLiveEvents: Array<LiveEvent> | undefined = live.byRoom[member.ownerId];
   // 标题里显示当前状态（在线 / 离线 / 状态未知）：配置了在线状态服务，而且是关注的成员（或者已经有她的状态）
   const showPresence: boolean = presence.service.configured && (followed || memberPresence !== undefined);
   const reachedStart: boolean = room.opened && !room.hasMore && !room.cacheMore;
   const timelineItems: Array<ChatTimelineItem> = useMemo(
-    (): Array<ChatTimelineItem> => mergeChatTimeline(allItems, memberEvents ?? [], reachedStart),
-    [allItems, memberEvents, reachedStart]
+    (): Array<ChatTimelineItem> => mergeChatTimeline(allItems, memberEvents ?? [], reachedStart, memberLiveEvents ?? []),
+    [allItems, memberEvents, reachedStart, memberLiveEvents]
   );
   const newestMessageKey: string | undefined = allItems[allItems.length - 1]?.key;
   const chat: ChatScroll<ChatTimelineItem> = useChatScroll<ChatTimelineItem>({
@@ -102,6 +107,11 @@ function ChatView(props: ChatViewProps): ReactElement {
   useEffect(function(): void {
     void loadPresenceHistory(member.ownerId);
   }, [member.ownerId]);
+
+  // 进入房间时读取本机缓存的直播间进出记录：别人来她的直播间 + 她去别人的直播间（她的云信账号从成员表来，成员表晚到时再读一次）
+  useEffect(function(): void {
+    void loadLiveHistory(member.ownerId, memberAccid);
+  }, [member.ownerId, memberAccid]);
 
   // 未读比打开房间时读进来的第一批还多：「上次看到哪」还在没读进来的本地缓存里，把缓存读到那里为止，
   // 这样一进房间分隔线和「N 条新消息」按钮就都在，不用自己往上滚。每次进房间（每条分隔线）只做一次
@@ -309,6 +319,29 @@ function ChatView(props: ChatViewProps): ReactElement {
 
                 lastDay = clock.day;
 
+                if (entry.kind === 'live') {
+                  lastSender = undefined;
+                  lastTime = entry.time;
+
+                  const liveEvent: LiveEvent = entry.event;
+                  const host: string = liveHostLabel(liveEvent, directory.byId[liveEvent.hostOwnerId]?.name);
+                  const incoming: boolean = liveEvent.hostOwnerId === member.ownerId;
+
+                  return (
+                    <Fragment key={ entry.key }>
+                      { showDay ? <div className="room-day"><span>{ clock.day }</span></div> : null }
+                      <div className={ `room-presence-event is-live${ liveEvent.type === 'enter' ? ' is-enter' : ' is-leave' }` }
+                        data-key={ entry.key }
+                        title={ liveEvent.estimated ? '服务重启期间的记录，时间是估算的' : undefined }
+                      >
+                        <span className="room-presence-event-dot" aria-hidden="true" />
+                        <span>{ liveEventText(liveEvent, member.ownerId, member.name, incoming ? member.name : host) }</span>
+                        <time title={ clock.full }>{ liveEvent.estimated ? '约 ' : '' }{ clock.time }</time>
+                      </div>
+                    </Fragment>
+                  );
+                }
+
                 if (entry.kind === 'presence') {
                   lastSender = undefined;
                   lastTime = entry.time;
@@ -383,6 +416,7 @@ function ChatView(props: ChatViewProps): ReactElement {
       </div>
       <RoomSearch open={ searchOpen }
         member={ member }
+        serverId={ room.serverId }
         mode={ mode }
         zone={ zone }
         onJump={ handleJump }
