@@ -4,13 +4,14 @@ import { deriveTeamTokens } from '../basic/highlightPalette';
 import { liveStyle } from '../basic/highlightLiveStyle';
 import { stageStyle } from '../basic/highlightStageStyle';
 import { config } from '../basic/packConfig';
+import { recap } from '../basic/recapPack';
 import type { PackContent, PackModules } from './packTypes';
 
 /**
  * 现在用的是哪一份提示词、排版、配色和配置：默认是程序自带的（../basic），同步到内容包以后换成包里的（./packSync 调 installPack）。
  * 用的地方每次都从 pack() 取，所以换上以后马上生效，不用重启。
  */
-const builtin: PackModules = { prompts, graphics, palette: { deriveTeamTokens }, liveStyle, stageStyle, config };
+const builtin: PackModules = { prompts, graphics, palette: { deriveTeamTokens }, liveStyle, stageStyle, recap, config };
 let active: PackModules = builtin;
 let version: string = 'builtin';
 const listeners: Set<() => void> = new Set();

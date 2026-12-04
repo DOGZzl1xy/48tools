@@ -41,7 +41,9 @@ import { startPackSync } from '../sync/packSync';
 import { autoStartAutoGrab } from '../live/autoGrabRunner';
 import { resumeReplayGrabs } from '../live/replayGrab';
 import { startGongyanWatcher } from '../bilibili/gongyanWatcher';
+import { startRecapWatcher } from '../recap/recapTask';
 import { purgeOldAudio } from '../transcribe/transcriptCache';
+import { startServerVoiceWatcher } from '../transcribe/serverVoiceWatcher';
 
 /**
  * 应用外壳：左边是常驻的侧边栏（所有功能、下载队列、代理状态），右边是页面内容。
@@ -170,7 +172,9 @@ function AppShell(props: Required<PropsWithChildren>): ReactElement {
   // 后台检查关注成员的房间有没有新消息（只启动一次，程序开着就一直检查）
   useEffect(startUnreadWatcher, []);
   useEffect(startPresenceWatcher, []);
+  useEffect(startRecapWatcher, []);   // 公演日速报（custom/recap）：公演切片做完、过了次日 8:00 自动备料
   useEffect(startOpinionWatcher, []); // 舆情监测（custom/opinion）：每 30 分钟拉一次，「舆情监测」上显示还没看的提醒有几件
+  useEffect(startServerVoiceWatcher, []); // 服务器转好的语音文字（custom/transcribe）：每 30 分钟拉一次，存进语音转文字的缓存
   useEffect(startPackSync, []); // 个性化设置同步（custom/sync）：先装上本机存的那一版，再看服务器上有没有新的
 
   // 启动后：自动开始自动抓取（设置里可以关），清理很久以前存的语音文件

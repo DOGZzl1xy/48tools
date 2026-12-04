@@ -3,6 +3,7 @@ import type { HighlightGraphics } from '../highlight/highlightGraphicsTypes';
 import type { TeamVisualTokens } from '../highlight/highlightColor';
 import type { LiveStyle } from '../highlight/highlightAssCore';
 import type { StageStyle } from '../highlight/highlightStageCore';
+import type { RecapPack } from '../recap/recapTypes';
 
 /**
  * 个性化设置的「内容包」：切片的提示词、画面排版、配色，加上几项配置，可以放在自己的服务器上，各台设备启动时同步下来（见 ./packSync）。
@@ -25,6 +26,7 @@ export interface PackModules {
   palette: { deriveTeamTokens(hex: string): TeamVisualTokens };
   liveStyle: LiveStyle;
   stageStyle: StageStyle;
+  recap: RecapPack;      // 公演日速报的提示词和画面（旧的包里没有，用自带的）
   config: PackConfig;
 }
 

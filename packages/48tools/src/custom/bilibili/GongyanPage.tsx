@@ -4,7 +4,6 @@ import { Link } from 'react-router';
 import { App, Button, Checkbox, Switch, Tooltip } from 'antd';
 import type { useAppProps } from 'antd/es/app/context';
 import { ReloadOutlined as IconReloadOutlined } from '@ant-design/icons';
-import { requestOpenLiveList, type OpenLiveList } from '@48tools-api/48';
 import '../settings/settings.global.sass'; // 页面的边距、标题、小标题和设置页一样
 import '../room/room.global.sass';         // 队伍的小标签（.room-team）
 import './gongyan.global.sass';
@@ -14,20 +13,25 @@ import { setSetting, useSettingOverrides, type CustomSettings } from '../setting
 import { useQueueTasks, type QueueTask } from '../downloadQueue/downloadQueue';
 import { highlightTaskId } from '../highlight/highlightTask';
 import { findKeys, pickKey } from '../highlight/highlightShow';
-import { SNH48_GROUP_ID, type ShowInfo } from './gongyanSchedule';
+import { SNH48_GROUP_ID, stageRoomOf, venueOf, type ShowInfo, type StageVenue } from './gongyanSchedule';
+import { requestStageShows } from './gongyanList';
 import { STAGE_TEAMS, onStagePicksChange, setStagePick, stagePicks, stageRule, wantOf, type StageRule, type StageWant } from './gongyanPlan';
 import { MANIFEST, findRecordingDir, recordingState, type RecordingState } from './gongyanFiles';
 import { gongyanBaseDir } from './gongyanWatcher';
 import { isGongyanRecording, type GongyanManifest } from './gongyanRecorder';
 import { startGongyanHighlight } from './gongyanHighlight';
 import { startStageReplayHighlight } from './gongyanReplay';
+import RecapPanel from '../recap/RecapPanel';
+import { clipsDone, useRecapVersion } from '../recap/recapTask';
+import { readRecapSync } from '../recap/recapFiles';
 
 /**
- * 「公演排期」页面：SNH48 接下来的公演和最近演完的公演，每一场切不切在这里定（用户 2026-11-28 定的）。
+ * 「公演排期」页面：SNH48 接下来的公演和最近演完的公演（加上在别的剧场开的巡演，见 ./gongyanList），每一场切不切在这里定（用户 2026-11-28 定的）。
  *   - 上面：哪些队「必须切」、不属于哪个队的特殊公演切不切（./gongyanPlan 的规矩，存在设置里）
  *   - 接下来的：每一场一个开关，默认照规矩，可以单独改。开着的开播时录 B 站的视频和弹幕、录完自动找爆点；关着的只抓弹幕
  *   - 最近演完的：本机有什么（找过爆点了、有录像、只有弹幕、什么都没有）和能做什么（切片、用口袋48 的录播补切）
- * 列表是口袋48 的公演列表（只要 SNH48 的），名字原样显示，不去理解它。
+ * 列表是口袋48 的公演列表（SNH48 的全部，别的团只要巡演），名字原样显示，不去理解它；别的剧场的标出是哪个剧场（录那个团的 B 站直播间），
+ * 杭州剧场没有直播，标「没有直播」、不能切。
  * 接入点：pages/48/Index.tsx 的 Gongyan 路由；入口是侧边栏的「公演排期」。
  */
 type StageShow = ShowInfo & { stime: string };
@@ -67,6 +71,7 @@ function busyTask(tasks: Array<QueueTask>, liveId: string): QueueTask | undefine
 
 function ShowText(props: { readonly show: StageShow; readonly want: StageWant }): ReactElement {
   const { show, want }: { readonly show: StageShow; readonly want: StageWant } = props;
+  const venue: StageVenue = venueOf(show);
 
   return (
     <div className="gongyan-show">
@@ -76,6 +81,7 @@ function ShowText(props: { readonly show: StageShow; readonly want: StageWant })
           { show.title }
           { want.team ? <span className="room-team">{ want.team }</span> : null }
           { want.special ? <span className="room-team gongyan-special">特殊</span> : null }
+          { venue.groupId === SNH48_GROUP_ID ? null : <span className="room-team gongyan-special">{ venue.name } 剧场</span> }
         </b>
         <small>{ show.subTitle }</small>
       </div>
@@ -88,6 +94,17 @@ function ComingRow(props: { readonly show: StageShow; readonly want: StageWant }
   const { show, want }: { readonly show: StageShow; readonly want: StageWant } = props;
   const live: boolean = Number(show.status) === 2;
   const capturing: boolean = live && isGongyanRecording(show.liveId);
+  const venue: StageVenue = venueOf(show);
+
+  if (stageRoomOf(show) === undefined) {
+    return (
+      <li className="gongyan-row">
+        <ShowText show={ show } want={ want } />
+        <span className="gongyan-note">没有直播（杭州剧场），录不了</span>
+        <Switch checked={ false } disabled={ true } checkedChildren="切" unCheckedChildren="不切" aria-label={ `${ show.title } 没有直播` } />
+      </li>
+    );
+  }
 
   return (
     <li className="gongyan-row">
@@ -96,7 +113,7 @@ function ComingRow(props: { readonly show: StageShow; readonly want: StageWant }
         { live ? <i className="gongyan-live">直播中</i> : null }
         { live && capturing ? '已经开始了，这一场不能再改' : reasonText[want.reason] }
       </span>
-      <Tooltip title={ capturing ? undefined : (want.cut ? '开播时录 B 站的视频和弹幕，录完自动找爆点' : '开播时只抓弹幕，演完可以用口袋48 的录播补切') }>
+      <Tooltip title={ capturing ? undefined : (want.cut ? `开播时录 B 站 ${ venue.name } 直播间的视频和弹幕，录完自动找爆点` : `开播时只抓 B 站 ${ venue.name } 直播间的弹幕，演完可以用口袋48 的录播补切`) }>
         <Switch checked={ want.cut }
           disabled={ capturing }
           checkedChildren="切"
@@ -120,6 +137,9 @@ function PastRow(props: {
   const baseDir: string | undefined = gongyanBaseDir();
   const recorded: { dir: string; manifest: GongyanManifest } | undefined = baseDir ? findRecordingDir(baseDir, show.liveId) : undefined;
   const state: RecordingState | 'none' = recorded ? recordingState(recorded.dir, recorded.manifest) : 'none';
+  const [recapOpen, setRecapOpen]: [boolean, D<S<boolean>>] = useState(false);
+
+  useRecapVersion();
 
   function start(reason: string | undefined, ok: string): void {
     reason ? messageApi.warning(reason) : messageApi.success(ok);
@@ -138,12 +158,29 @@ function PastRow(props: {
       : '加到队列了：先下载口袋48 的公演录播，再找爆点（这一场没有弹幕）');
   }
 
-  let action: ReactElement;
+  let action: ReactElement | null;
 
-  if (task) {
+  if (!recorded && !task && stageRoomOf(show) === undefined) {
+    action = null; // 杭州剧场：没有直播，也没有录播
+  } else if (task) {
     action = <span className="gongyan-note is-running">{ Math.floor(task.percent ?? 0) }%　{ task.detail }</span>;
   } else if (state === 'clips') {
-    action = <Link to="/48/Highlights"><Button>去切片页</Button></Link>;
+    // 公演切片做完了：可以做速报（../recap）；没做完就只有去切片页
+    const recapStatus: string | undefined = recorded ? readRecapSync(recorded.dir)?.status : undefined;
+    const canRecap: boolean = Boolean(recorded && clipsDone(recorded.dir));
+
+    action = (
+      <span className="gongyan-actions">
+        <Link to="/48/Highlights"><Button>去切片页</Button></Link>
+        { canRecap && (
+          <Tooltip title="公演日速报：公演集锦 + 演完后的直播 + 当天的口袋房间">
+            <Button type={ recapStatus === 'waiting' ? 'primary' : 'default' } onClick={ (): void => setRecapOpen(true) }>
+              { recapStatus === 'done' ? '速报 ✓' : (recapStatus === 'waiting' ? '挑速报' : '速报') }
+            </Button>
+          </Tooltip>
+        ) }
+      </span>
+    );
   } else if (state === 'video') {
     action = <Button type={ want.cut ? 'primary' : 'default' } onClick={ handleCutClick }>切片</Button>;
   } else {
@@ -157,8 +194,9 @@ function PastRow(props: {
   return (
     <li className="gongyan-row">
       <ShowText show={ show } want={ want } />
-      <span className="gongyan-note">{ task ? null : stateText[state] }</span>
+      <span className="gongyan-note">{ task ? null : (action ? stateText[state] : '没有直播（杭州剧场）') }</span>
       { action }
+      { recapOpen && recorded && <RecapPanel showDir={ recorded.dir } title={ `${ show.title }` } onClose={ (): void => setRecapOpen(false) } /> }
     </li>
   );
 }
@@ -183,16 +221,11 @@ function GongyanPage(props: {}): ReactElement {
     setLoading(true);
 
     try {
-      const [next, done]: [OpenLiveList, OpenLiveList] = await Promise.all([
-        requestOpenLiveList({ groupId: SNH48_GROUP_ID, record: false }),
-        requestOpenLiveList({ groupId: SNH48_GROUP_ID, record: true })
-      ]);
-      const byTime: (a: StageShow, b: StageShow) => number = (a: StageShow, b: StageShow): number => Number(a.stime) - Number(b.stime);
+      // 已经按开演时间排好了（./gongyanSchedule 的 mergeStageLists）
+      const [next, done]: [Array<ShowInfo>, Array<ShowInfo>] = await Promise.all([requestStageShows(false), requestStageShows(true)]);
 
-      if (!next?.content?.liveList || !done?.content?.liveList) throw new Error('公演列表取不到');
-
-      setComing([...(next.content.liveList as Array<StageShow>)].sort(byTime));
-      setPast([...(done.content.liveList as Array<StageShow>)].sort(byTime).reverse());
+      setComing(next as Array<StageShow>);
+      setPast([...(done as Array<StageShow>)].reverse());
       setLoaded(true);
     } catch (err) {
       console.error(err);
@@ -219,7 +252,7 @@ function GongyanPage(props: {}): ReactElement {
         <Button icon={ <IconReloadOutlined /> } loading={ loading } onClick={ (): unknown => load() }>刷新</Button>
       </header>
       <p className="gongyan-lead">
-        SNH48 的公演切不切在这里定。要切的场次开播时录 B 站的视频和弹幕，录完自动找爆点；不切的只抓弹幕，演完以后想切可以用口袋48 的录播补。
+        SNH48 的公演（加上在别的剧场开的巡演）切不切在这里定。要切的场次开播时录 B 站的视频和弹幕（别的剧场的录那个团的直播间），录完自动找爆点；不切的只抓弹幕，演完以后想切可以用口袋48 的录播补。
       </p>
 
       <section>

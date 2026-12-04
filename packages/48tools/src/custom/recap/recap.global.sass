@@ -1,0 +1,115 @@
+// 公演日速报的挑选面板（./RecapPanel）
+.recap-empty
+  display: flex
+  flex-direction: column
+  align-items: center
+  gap: 12px
+  padding: 48px 0
+
+.recap-title
+  font-weight: 600
+  margin-bottom: 12px
+
+.recap-points
+  margin-bottom: 8px
+
+  .ant-input
+    width: 220px
+
+.recap-block
+  margin-top: 16px
+
+  h3
+    font-size: 15px
+    font-weight: 600
+    margin: 0 0 6px
+
+    span
+      margin-left: 10px
+      font-size: 12px
+      font-weight: 400
+      opacity: .6
+
+  ul
+    list-style: none
+    margin: 0
+    padding: 0
+
+.recap-row
+  display: flex
+  gap: 10px
+  align-items: flex-start
+  padding: 8px 4px
+  border-bottom: 1px solid rgba(128, 128, 128, .15)
+  opacity: .62
+
+  &.is-picked
+    opacity: 1
+
+  .ant-checkbox-wrapper
+    margin-top: 3px
+
+.recap-row-main
+  flex: 1
+  min-width: 0
+
+.recap-row-head
+  display: flex
+  align-items: center
+  gap: 8px
+
+  .ant-input
+    flex: 1
+
+.recap-member
+  white-space: nowrap
+  font-weight: 600
+
+  .room-team
+    margin-left: 4px
+
+.recap-row-text
+  margin-top: 4px
+  font-size: 12px
+  line-height: 1.6
+  opacity: .85
+
+.recap-why, .recap-detail
+  opacity: .65
+
+.recap-more
+  margin-left: 8px
+
+.recap-messages
+  margin: 6px 0 0 !important
+  padding: 6px 10px !important
+  font-size: 12px
+  background: rgba(128, 128, 128, .08)
+  border-radius: 6px
+
+  li
+    padding: 2px 0
+
+.recap-time
+  opacity: .55
+  margin-right: 6px
+
+.recap-reply
+  display: inline-block
+  margin-right: 6px
+  opacity: .65
+
+.recap-footer
+  position: sticky
+  bottom: 0
+  display: flex
+  justify-content: space-between
+  align-items: center
+  margin-top: 16px
+  padding: 12px 0
+  background: var(--ant-color-bg-elevated, #fff)
+  border-top: 1px solid rgba(128, 128, 128, .2)
+
+.recap-tip
+  margin-top: 12px
+  font-size: 12px
