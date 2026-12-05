@@ -101,3 +101,11 @@ ffmpeg 出错时说清楚为什么（2026-12-04）：以前只报 ffmpeg 打印�
 
 - 代码：`highlight/highlightFfmpeg.ts`（`ffmpegErrorDetail`）
 - 接入点：`highlight/highlightFfmpeg.ts`（`runFfmpeg`；用它的地方都跟着变：切片、公演录像接起来、速报、本地打轴前转 wav）
+
+## 连起来太长时换小一点的间隔
+
+留下的两句隔 15 秒以内不剪（2026-11-29 定的）。这样连起来以后如果超过最长的长度（5 分钟），以前是直接退回 2 秒那种剪法（隔 2 秒以上就剪、不要的句子一律剪掉），剪得很碎。
+用户 2026-12-05 定的：中间加一档 5 秒。先按 15 秒连；太长就按 5 秒连（隔 5 秒以内的连上，中间不要的句子也留下）；还太长才退到 2 秒。三档都太长时用 15 秒的那个，照旧按「太长」处理。
+用的是哪一档记在草稿的 `gap` 里，渲染、改标题时按同一档算成片；以前写好的草稿不受影响。直播、电台和公演的 MC 都是这条规则；公演的唱歌、失误是整段保留，不走这里。
+
+- 代码：`highlight/highlightCut.ts`（`cutToFit`、`MID_GAP`）、`highlight/highlightPipeline.ts`（写字幕那一步）；测试 `highlight/highlightCut.spec.ts`

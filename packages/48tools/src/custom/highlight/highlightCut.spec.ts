@@ -1,7 +1,7 @@
 /**
  * 录播自动切片的「剪」：整理模型给的句子、离得近的连在一起、留下的句子拼成几段、时间换算。
  */
-import { tidyLines, placeSung, joinNearby, buildSegments, toOut, JOIN_GAP, OLD_GAP } from './highlightCut';
+import { tidyLines, placeSung, joinNearby, buildSegments, cutToFit, toOut, JOIN_GAP, MID_GAP, OLD_GAP } from './highlightCut';
 import type { CaptionLine, Segment } from './highlightTypes';
 
 function line(start: number, end: number, keep: boolean = true, text: string = '一句话'): CaptionLine {
@@ -178,5 +178,67 @@ describe('toOut', (): void => {
   test('被剪掉的地方是 null', (): void => {
     expect(toOut(segments, 25)).toBeNull();
     expect(toOut(segments, 5)).toBeNull();
+  });
+});
+
+describe('连起来太长时换小一点的间隔（15 → 5 → 2 秒）', (): void => {
+  // 一句 10 秒的话，隔 4 秒一句不要的（3 秒），再隔 4 秒又一句要的……；再远一点（隔 12 秒）还有一句
+  //   留 0~10 ｜ 剪 14~17 ｜ 留 21~31 ｜ 留 43~53（和上一句隔 12 秒）
+  const lines: Array<CaptionLine> = [line(0, 10), line(14, 17, false), line(21, 31), line(43, 53)];
+  const longerThan: (limit: number) => (total: number) => boolean = (limit: number): ((total: number) => boolean) => (total: number): boolean => total > limit;
+  const spans: (segments: Array<Segment>) => Array<Array<number>> = (segments: Array<Segment>): Array<Array<number>> => (
+    segments.map((item: Segment): Array<number> => [item.from, item.to]));
+  const keeps: (items: Array<CaptionLine>) => string = (items: Array<CaptionLine>): string => items.map((item: CaptionLine): string => (item.keep ? '留' : '剪')).join('');
+
+  test('不太长：按 15 秒连，是一整段', (): void => {
+    const fit: ReturnType<typeof cutToFit> = cutToFit(lines, 60, longerThan(300));
+
+    expect(fit.gap).toBe(JOIN_GAP);
+    expect(spans(fit.segments)).toEqual([[0, 3]]);
+    expect(keeps(fit.lines)).toBe('留留留留'); // 中间不要的那句也留下了
+    expect(fit.total).toBeGreaterThan(50);
+  });
+
+  test('15 秒连起来太长、5 秒不超：用 5 秒（隔 12 秒的地方剪开，不要的那句不留）', (): void => {
+    const fit: ReturnType<typeof cutToFit> = cutToFit(lines, 60, longerThan(45));
+
+    expect(MID_GAP).toBe(5);
+    expect(fit.gap).toBe(MID_GAP);
+    // 5 秒那一档：两句要的之间隔 11 秒（10 → 21），超过 5 秒，不连；不要的那句照旧不留
+    expect(keeps(fit.lines)).toBe('留剪留留');
+    expect(spans(fit.segments)).toEqual([[0, 0], [2, 2], [3, 3]]);
+    expect(fit.total).toBeLessThanOrEqual(45);
+  });
+
+  test('5 秒那一档会把隔得近的连上，2 秒那一档不连', (): void => {
+    // 留 0~10 ｜ 剪 11~13 ｜ 留 14~24（和上一句隔 4 秒）｜ 剪 30~34 ｜ 留 36~176（和上一句隔 12 秒）
+    const near: Array<CaptionLine> = [line(0, 10), line(11, 13, false), line(14, 24), line(30, 34, false), line(36, 176)];
+    const whole: ReturnType<typeof cutToFit> = cutToFit(near, 200, longerThan(300));
+
+    expect(whole.gap).toBe(JOIN_GAP);
+    expect(spans(whole.segments)).toEqual([[0, 4]]); // 15 秒：全连上，176 秒多
+
+    // 15 秒的太长了：退到 5 秒。隔 4 秒的连上（中间不要的那句也留下），隔 12 秒的地方剪开
+    const byFive: ReturnType<typeof cutToFit> = cutToFit(near, 200, longerThan(170));
+
+    expect(byFive.gap).toBe(MID_GAP);
+    expect(keeps(byFive.lines)).toBe('留留留剪留');
+    expect(spans(byFive.segments)).toEqual([[0, 2], [4, 4]]);
+    expect(byFive.total).toBeLessThan(whole.total);
+
+    // 5 秒的也太长：退到 2 秒，不要的句子一律剪掉
+    const byTwo: ReturnType<typeof cutToFit> = cutToFit(near, 200, longerThan(byFive.total - 0.5));
+
+    expect(byTwo.gap).toBe(OLD_GAP);
+    expect(keeps(byTwo.lines)).toBe('留剪留剪留');
+    expect(spans(byTwo.segments)).toEqual([[0, 0], [2, 2], [4, 4]]);
+    expect(byTwo.total).toBeLessThan(byFive.total - 0.5);
+  });
+
+  test('三档都太长：还是用 15 秒的那个（太长的事交给后面处理）', (): void => {
+    const fit: ReturnType<typeof cutToFit> = cutToFit(lines, 60, longerThan(5));
+
+    expect(fit.gap).toBe(JOIN_GAP);
+    expect(spans(fit.segments)).toEqual([[0, 3]]);
   });
 });

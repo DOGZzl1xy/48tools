@@ -11,7 +11,7 @@ import {
   parseLrc, planWindows, mergeHighlights, targetCount, safeFileName, clock, AGY_WINDOW_LENGTH, AGY_WINDOW_OVERLAP, AUTO_SCORE,
   clipWindow, clipLengthProblem, clipLengthNote, CLIP_MIN_SECONDS, CLIP_MAX_SECONDS, RETRY_EXTRA_CONTEXT, type ClipWindow
 } from './highlightTime';
-import { tidyLines, placeSung, joinNearby, buildSegments, JOIN_GAP, OLD_GAP } from './highlightCut';
+import { tidyLines, placeSung, cutToFit } from './highlightCut';
 import { alignLines, envelopeOf, syllablePeaks } from './highlightAlign';
 import { timeLinesByTokens, type TimedToken, type TokenTiming } from './highlightTokens';
 import { fixHighlightTimes } from './highlightQuotes';
@@ -387,18 +387,11 @@ async function scriptAndCut(
 
   lines = placeSung(tidy, lines, window.length);
 
-  // 留下的两句离得近就连在一起，不在中间剪一刀（用户 2026-11-29 定的）
-  const joined: Array<CaptionLine> = joinNearby(lines);
-  const cut: { segments: Array<Segment>; total: number } = buildSegments(joined, window.length, JOIN_GAP);
+  // 留下的两句离得近（15 秒以内）就连在一起，不在中间剪一刀（用户 2026-11-29 定的）。
+  // 连起来以后超过了最长的长度：换小一点的间隔再试，先 5 秒、还超再 2 秒（用户 2026-12-05 定的；不然会因为太长被跳过）
+  const fit: ReturnType<typeof cutToFit> = cutToFit(lines, window.length, (total: number): boolean => clipLengthProblem(total) === 'long');
 
-  // 连起来以后超过了最长的长度、照以前那样剪又不超：这一个还照以前那样剪（不然会因为太长被跳过）
-  if (clipLengthProblem(cut.total) === 'long') {
-    const tight: { segments: Array<Segment>; total: number } = buildSegments(lines, window.length, OLD_GAP);
-
-    if (clipLengthProblem(tight.total) !== 'long') return { window, script, lines, timing, gap: OLD_GAP, ...tight };
-  }
-
-  return { window, script, lines: joined, timing, gap: JOIN_GAP, ...cut };
+  return { window, script, lines: fit.lines, timing, gap: fit.gap, segments: fit.segments, total: fit.total };
 }
 
 /* 公演里唱歌、失误的片段写的东西：用找爆点时给的，再问 Gemini 要几个标题给人选（人自己取过的不算 Gemini 的）；问不到就只有原来的 */

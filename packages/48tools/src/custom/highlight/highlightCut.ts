@@ -5,6 +5,7 @@ import type { CaptionLine, Segment } from './highlightTypes';
  *   1. tidyLines：整理模型给的句子（时间不合理的去掉、按时间排好、相邻的不重叠）
  *   2. （每句的时间在 ./highlightAlign 里用声音对准）
  *   3. joinNearby：留下的两句离得近（JOIN_GAP 以内）就把中间的也留下，不在中间剪一刀
+ *      cutToFit：这样连起来太长时换小一点的间隔（15 → 5 → 2 秒）
  *      buildSegments：留下来的句子拼成几段，隔得远的地方才剪掉
  *   4. toOut：片段里的时间 → 成片里的时间
  * 都是纯计算，方便测试。
@@ -17,6 +18,7 @@ import type { CaptionLine, Segment } from './highlightTypes';
  */
 export const JOIN_GAP: number = 15;
 export const OLD_GAP: number = 2;
+export const MID_GAP: number = 5;     // 按 JOIN_GAP 连起来太长时先退到这个（见 cutToFit）
 const PAD_BEFORE: number = 0.3;   // 每一段开头多留一点，免得第一个字被切掉
 const PAD_AFTER: number = 0.45;
 const TAIL: number = 2.5;         // 最后一句说完多留一会儿（笑声、反应）
@@ -147,6 +149,41 @@ export function buildSegments(lines: Array<CaptionLine>, clipLength: number, gap
   });
 
   return { segments, total: out };
+}
+
+/**
+ * 留下的句子怎么连、成片由哪几段拼成：先按 JOIN_GAP（15 秒）连；连起来太长就换小一点的间隔再试，
+ * 先 MID_GAP（5 秒），还太长再 OLD_GAP（2 秒，这一档和 2026-11-29 以前一样：不要的句子一律剪掉）。
+ * 用第一个不太长的；三档都太长就还是用 15 秒的那个（太长的事交给调用的地方处理，和以前一样）。
+ * 用户 2026-12-05 定的：以前太长时直接从 15 秒退到 2 秒，剪得太碎，中间加一档 5 秒。
+ * @param { Array<CaptionLine> } lines - 已经按时间排好的句子
+ * @param { number } clipLength - 片段的长度（秒）
+ * @param { (total: number) => boolean } tooLong - 成片这么长算不算太长
+ * @return 用的是哪一档（gap，要记在草稿里：以后重新算成片时用同一个）、那一档下的句子（中间连上的 keep 是 true）和成片的几段
+ */
+export function cutToFit(
+  lines: Array<CaptionLine>, clipLength: number, tooLong: (total: number) => boolean
+): { lines: Array<CaptionLine>; gap: number; segments: Array<Segment>; total: number } {
+  type Fit = { lines: Array<CaptionLine>; gap: number; segments: Array<Segment>; total: number };
+
+  function at(gap: number): Fit {
+    // 2 秒那一档不把中间的句子连上（不要的句子一律剪掉），别的档连上
+    const used: Array<CaptionLine> = gap === OLD_GAP ? lines : joinNearby(lines, gap);
+
+    return { lines: used, gap, ...buildSegments(used, clipLength, gap) };
+  }
+
+  const first: Fit = at(JOIN_GAP);
+
+  if (!tooLong(first.total)) return first;
+
+  for (const gap of [MID_GAP, OLD_GAP]) {
+    const fit: Fit = at(gap);
+
+    if (!tooLong(fit.total)) return fit;
+  }
+
+  return first;
 }
 
 /* 片段里的时间 → 成片里的时间；被剪掉的地方返回 null */
