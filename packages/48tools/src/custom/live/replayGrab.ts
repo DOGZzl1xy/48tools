@@ -9,7 +9,9 @@ import { getFilePath, getFileTime } from '../../utils/utils';
 import { findRecordingFiles } from './convertRecording';
 import { isM3u8 } from './liveReconnect';
 import { getLiveRecordDir } from './liveRecording';
-import { ReplayGrabber, saveDirOf, type GrabActions, type GrabEntry, type GrabFiles, type GrabRecord, type GrabOutcome } from './replayGrabCore';
+import {
+  ReplayGrabber, saveDirOf, isLiveDeleted, type GrabActions, type GrabEntry, type GrabFiles, type GrabRecord, type GrabOutcome
+} from './replayGrabCore';
 
 /**
  * 自动抓取：开播时只记下来，直播结束后下载录播、切片。流程见 ./replayGrabCore，这里接上真正的录播查询、下载、切片、
@@ -93,8 +95,10 @@ async function download(
 }
 
 const grabber: ReplayGrabber = new ReplayGrabber({
-  async isReplayReady(liveId: string): Promise<boolean> {
+  async isReplayReady(liveId: string): Promise<boolean | 'deleted'> {
     const res: LiveRoomInfo = await requestLiveRoomInfo(liveId);
+
+    if (isLiveDeleted(res)) return 'deleted'; // 成员把这场直播删了，不会有录播
 
     return Boolean(res?.success && res.content?.playStreamPath && isM3u8(res.content.playStreamPath));
   },

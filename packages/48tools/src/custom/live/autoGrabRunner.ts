@@ -34,6 +34,17 @@ export async function readAutoGrabOptions(): Promise<Pocket48LiveAutoGrabOptions
   return result?.result?.value;
 }
 
+/* 现在配置里的成员名单；读不到、读出来是空的时候用开始时的那一份（不能因为一次读失败就谁都不盯了） */
+async function currentUsers(fallback: Array<string>): Promise<Array<string>> {
+  try {
+    const users: Array<string> = parseAutoGrabUsers((await readAutoGrabOptions())?.users);
+
+    return users.length > 0 ? users : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 export function isAutoGrabRunning(): boolean {
   return typeof (store.getState() as { pocket48: { autoGrabTimer: number | null } }).pocket48.autoGrabTimer === 'number';
 }
@@ -74,11 +85,15 @@ export async function startAutoGrab(messageApi: MessageInstance, actions?: GrabA
   const minutes: number = Math.max(1, Number(options.time) || 1);
 
   // 每一轮跑完记一笔（状态面板上看得到「上次什么时候看过」）
+  // 成员名单每一轮都重新读：在「自动抓取配置」里加了人、删了人，下一轮就生效，不用停了再开（用户 2026-12-06 遇到的：
+  // 关注了新成员、以为会自动抓，其实名单里没有她）。间隔和要什么（完整直播、切片）还是开始时定的，改了要停了再开
   const run: () => void = (): void => {
     void trackTask('autoGrab', async (): Promise<string> => {
-      await autoGrab(...args);
+      const latest: Array<string> = await currentUsers(users);
 
-      return `盯着 ${ users.length } 个成员，每 ${ minutes } 分钟看一次`;
+      await autoGrab(args[0], args[1], latest, args[3]);
+
+      return `盯着 ${ latest.length } 个成员（${ latest.join('、') }），每 ${ minutes } 分钟看一次`;
     }).catch((): void => undefined);
   };
 

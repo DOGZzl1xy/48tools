@@ -4,7 +4,7 @@
  * 失败、停止、不能切时录播保留；等太久、下载失败时说明原因；重启后接着做。
  */
 import {
-  ReplayGrabber, grabTaskId, actionsText, actionsOfLegacyMode, saveDirOf, keptReplayOf, REPLAY_POLL_MS, REPLAY_WAIT_MS,
+  ReplayGrabber, grabTaskId, actionsText, actionsOfLegacyMode, saveDirOf, keptReplayOf, isLiveDeleted, REPLAY_POLL_MS, REPLAY_WAIT_MS, DELETED_TEXT,
   type GrabDeps, type GrabEntry, type GrabFiles, type GrabOutcome, type GrabRecord, type GrabActions
 } from './replayGrabCore';
 
@@ -17,7 +17,7 @@ const TASK: string = grabTaskId('1');
 
 interface Fake {
   deps: GrabDeps;
-  ready: boolean;
+  ready: boolean | 'deleted';
   checks: number;
   downloads: Array<string>;
   downloadError?: string;
@@ -38,7 +38,7 @@ function fake(saved: Array<GrabEntry> = []): Fake {
   };
 
   f.deps = {
-    isReplayReady: async (): Promise<boolean> => {
+    isReplayReady: async (): Promise<boolean | 'deleted'> => {
       f.checks += 1;
 
       return f.ready;
@@ -260,6 +260,47 @@ describe('ReplayGrabber', (): void => {
     expect(f.tasks.get(TASK)).toEqual({ status: 'error', detail: '等了 12 个小时录播还没出来，没有下载' });
     expect(f.downloads).toEqual([]);
     expect(f.saved).toEqual([]);
+  });
+
+  test('成员把这场直播删了：连着两次都这么说就不等了，写明原因；只说了一次不算', async (): Promise<void> => {
+    const f: Fake = fake();
+    const grabber: ReplayGrabber = new ReplayGrabber(f.deps);
+
+    f.ready = 'deleted';
+    grabber.track(record, CLIP, 'D:/下载');
+    await settle();
+    await settle();
+
+    expect(f.tasks.get(TASK)).toEqual({ status: 'stopped', detail: DELETED_TEXT });
+    expect(f.checks).toBe(2);
+    expect(f.downloads).toEqual([]);
+    expect(grabber.has('1')).toBe(false); // 待办里拿掉了，重启后不会再等
+    expect(f.saved).toEqual([]);
+
+    // 接口只说错了一次，下一次又正常了：照常等，录播出来了照常下载
+    const g: Fake = fake();
+    const again: ReplayGrabber = new ReplayGrabber(g.deps);
+    let calls: number = 0;
+
+    g.deps.isReplayReady = async (): Promise<boolean | 'deleted'> => {
+      calls += 1;
+
+      return calls === 1 ? 'deleted' : (calls >= 3);
+    };
+    again.track(record, FULL, 'D:/下载');
+
+    for (let i: number = 0; i < 6 && g.downloads.length === 0; i++) await settle();
+
+    expect(g.downloads).toEqual(['1']);
+  });
+
+  test('口袋48 说「直播已被删除」怎么认', (): void => {
+    expect(isLiveDeleted({ success: false, status: 10049, message: '该成员直播已被删除' })).toBe(true);
+    expect(isLiveDeleted({ success: false, status: 10049, message: '' })).toBe(true);
+    expect(isLiveDeleted({ success: false, status: 500, message: '该成员直播已被删除' })).toBe(true);
+    expect(isLiveDeleted({ success: false, status: 500, message: '系统繁忙' })).toBe(false);
+    expect(isLiveDeleted({ success: true, status: 200, message: 'OK' })).toBe(false);
+    expect(isLiveDeleted(undefined)).toBe(false);
   });
 
   test('等录播时点停止：不再等，什么都不下载', async (): Promise<void> => {

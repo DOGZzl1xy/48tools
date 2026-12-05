@@ -3,7 +3,9 @@
  * 用户 2026-11-23 定的：开播时只记下来，不录直播流（录下来的没有弹幕，画面也不如官方录播完整），直播结束后再下载、切片；
  * 开始自动抓取时勾选要什么：完整直播、切片，或者两个都要。
  *   1. 盯着的成员开播了：记下这场（存在本机），下载队列里挂一项「直播中，结束后…」
- *   2. 每隔几分钟查一次录播出来没有（直播地址变成录播的 m3u8，说明直播结束了）；从开播算起最多等 12 小时
+ *   2. 每隔几分钟查一次录播出来没有（直播地址变成录播的 m3u8，说明直播结束了）；从开播算起最多等 12 小时。
+ *      成员把这场直播删掉了（口袋48 说「该成员直播已被删除」）就没有录播了：连着两次都这么说就不等了，说明原因
+ *      （用户 2026-12-06 遇到的：一场删掉的直播在下载队列里一直挂着「直播中」，看不出为什么抓不到）
  *   3. 录播出来了：下载完整的录播和弹幕。电台只存录音（.m4a）和电台封面（这场直播的封面图，.jpg），录播的画面只是口袋48的占位图
  *   4. 勾了「切片」：用下好的录播和弹幕找爆点（电台也找，2026-11-23 起），找完等人在切片页面挑好再切（用户 2026-11-23 定的），
  *      等的时候录播留着；没勾「完整直播」的，切完删掉录播、弹幕（和电台的封面），只留切片。
@@ -40,7 +42,8 @@ export type GrabOutcome = 'done' | 'stopped' | 'error';
 export type GrabFiles = Required<Pick<GrabEntry, 'file'>> & Pick<GrabEntry, 'danmuFile' | 'coverFile'>;
 
 export interface GrabDeps {
-  isReplayReady(liveId: string): Promise<boolean>;
+  // 录播出来没有；'deleted' 是成员把这场直播删了，不会有录播了
+  isReplayReady(liveId: string): Promise<boolean | 'deleted'>;
   // 下载完整的录播和弹幕（电台还有封面）；percent 是 0 ~ 100
   download(entry: GrabEntry, report: (percent: number, detail: string) => void, signal: AbortSignal): Promise<GrabFiles>;
   canClip(record: GrabRecord): boolean;
@@ -61,6 +64,16 @@ export interface GrabDeps {
 
 export const REPLAY_POLL_MS: number = 3 * 60_000;       // 每 3 分钟查一次录播出来没有
 export const REPLAY_WAIT_MS: number = 12 * 60 * 60_000; // 从开播算起最多等 12 小时
+export const DELETED_CHECKS: number = 2;                // 连着这么多次都说「直播已被删除」才算（免得接口偶尔说错一次就放弃）
+export const DELETED_TEXT: string = '这场直播被成员删掉了，没有录播，所以没有下载';
+
+/**
+ * 口袋48 对「这场直播的信息」的回答是不是在说「直播被删了」：状态码 10049，说的话是「该成员直播已被删除」
+ * @param { { success?: boolean; status?: number; message?: string } | undefined } res - getLiveOne 的返回
+ */
+export function isLiveDeleted(res: { success?: boolean; status?: number; message?: string } | undefined): boolean {
+  return res?.success === false && (Number(res.status) === 10049 || /直播已被删除/.test(res.message ?? ''));
+}
 
 export function grabTaskId(liveId: string): string {
   return `grab:${ liveId }`;
@@ -195,11 +208,13 @@ export class ReplayGrabber {
       });
 
     if (!entry.file) {
+      let deleted: number = 0; // 连着几次查到「直播已被删除」
+
       // 等录播出来（直播结束后）
       for (;;) {
         if (controller.signal.aborted) return;
 
-        let ready: boolean = false;
+        let ready: boolean | 'deleted' = false;
 
         try {
           ready = await this.deps.isReplayReady(liveId);
@@ -209,7 +224,16 @@ export class ReplayGrabber {
 
         if (controller.signal.aborted) return;
 
-        if (ready) break;
+        if (ready === true) break;
+
+        // 成员把这场直播删了：连着几次都这么说就不等了（不算程序出错，记成「已停止」并写明原因）
+        deleted = ready === 'deleted' ? deleted + 1 : 0;
+
+        if (deleted >= DELETED_CHECKS) {
+          this.finish(entry, 'stopped', DELETED_TEXT);
+
+          return;
+        }
 
         if (this.deps.now() - entry.since >= REPLAY_WAIT_MS) {
           this.finish(entry, 'error', `等了 ${ REPLAY_WAIT_MS / 3_600_000 } 个小时录播还没出来，没有下载`);
